@@ -2,9 +2,9 @@ name: "CI"
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev, simple, Heuristic-Scanner]
   pull_request:
-    branches: [main]
+    branches: [main, dev, simple, Heuristic-Scanner]
 
 jobs:
   test:
@@ -32,3 +32,6 @@ jobs:
 
       - name: Build Docker Action Image
         run: docker build -t github-comment-guard .
+
+      - name: Smoke test Docker image
+        run: docker run --rm -e GITHUB_REPOSITORY=owner/repo -e GITHUB_EVENT_NAME=issue_comment -e GITHUB_EVENT_PATH=/tmp/event.json -e GITHUB_OUTPUT=/tmp/out.txt -e INPUT_ACTION=flag -e INPUT_SEVERITY=medium -v "$PWD/test/fixtures:/tmp/fixtures:ro" --entrypoint node github-comment-guard -e "console.log('image ok')"

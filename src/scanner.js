@@ -4,6 +4,17 @@ const { normalizeText } = require('./normalize');
 
 const SEVERITY_ORDER = { low: 0, medium: 1, high: 2 };
 const MAX_REPORTED_HITS = 20;
+const SNIPPET_CONTEXT = 50;
+const SNIPPET_MAX = 100;
+
+function extractSnippet(content, index, length) {
+  const start = Math.max(0, index - SNIPPET_CONTEXT);
+  const end = Math.min(content.length, index + length + SNIPPET_CONTEXT);
+  let snippet = content.slice(start, end).replace(/\s+/g, ' ').trim();
+  if (start > 0) snippet = '...' + snippet;
+  if (end < content.length) snippet = snippet + '...';
+  return snippet.length > SNIPPET_MAX ? snippet.slice(0, SNIPPET_MAX) + '...' : snippet;
+}
 
 // Runs every rule against one piece of text.
 function scanText(content, rules) {
@@ -19,7 +30,10 @@ function scanText(content, rules) {
           hits.push({
             rule: rule.id,
             description: rule.description,
-            severity: rule.severity
+            severity: rule.severity,
+            index: match.index,
+            length: match[0].length,
+            snippet: extractSnippet(text, match.index, match[0].length)
           });
           if (hits.length >= MAX_REPORTED_HITS) break;
         }
@@ -47,20 +61,24 @@ function analyzeComment(content, rules) {
   const normalized = normalizeText(raw);
   if (normalized !== raw) {
     const deobfuscated = scanText(normalized, rules);
-    const revealed = deobfuscated.hits.filter(
-      (hit) => !result.hits.some((seen) => seen.rule === hit.rule)
-    );
+    const seen = new Set(result.hits.map((hit) => `${hit.rule}\u0000${hit.index}\u0000${hit.length}`));
+    const revealed = deobfuscated.hits.filter((hit) => !seen.has(`${hit.rule}\u0000${hit.index}\u0000${hit.length}`));
     if (revealed.length > 0) {
-      deobfuscated.hits.push({
+      result.hits.push(...revealed);
+      result.hits.push({
         rule: 'evasion-detected',
         description: 'Obfuscation was used to hide a rule match',
-        severity: 'high'
+        severity: 'high',
+        index: -1,
+        length: 0,
+        snippet: ''
       });
-      deobfuscated.level = 'high';
-      return deobfuscated;
+      result.hits.splice(MAX_REPORTED_HITS);
+      result.level = 'high';
+      return result;
     }
   }
   return result;
 }
 
-module.exports = { SEVERITY_ORDER, MAX_REPORTED_HITS, scanText, analyzeComment };
+module.exports = { SEVERITY_ORDER, MAX_REPORTED_HITS, extractSnippet, scanText, analyzeComment };

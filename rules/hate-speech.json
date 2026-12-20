@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "id": "hate-speech",
+      "description": "Hate speech and targeted harassment",
+      "severity": "high",
+      "patterns": [
+        "kill\\s+(all\\s+)?(jews|muslims|blacks|whites|gays|trans)",
+        "gas\\s+the\\s+(jews|muslims)",
+        "heil\\s+hitler",
+        "sieg\\s+heil",
+        "white\\s+power",
+        "race\\s+war",
+        "lynch\\s+(him|her|them|all)",
+        "go\\s+back\\s+to\\s+(your\\s+country|africa|asia|mexico)",
+        "subhuman",
+        "vermin",
+        "gassing\\s+(jews|muslims|gays|trans)",
+        "death\\s+to\\s+(all\\s+)?(jews|muslims|blacks|whites|gays|trans)"
+      ]
+    }
+  ]
+}
