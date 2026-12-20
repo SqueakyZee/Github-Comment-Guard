@@ -10,7 +10,7 @@
       ]
     },
     {
-      "id": "malicious-command",
+      "id": "malicious-commands",
       "description": "Destructive or suspicious shell commands",
       "severity": "high",
       "patterns": [
@@ -33,15 +33,6 @@
         "schtasks\\s+/create\\s+/sc\\s+.*powershell",
         "at\\s+\\d+:\\d+\\s+.*cmd",
         "reg\\s+add\\s+HKLM\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run"
-      ]
-    },
-    {
-      "id": "repetitive-flood",
-      "description": "Excessively repeated characters or punctuation",
-      "severity": "low",
-      "patterns": [
-        "(.)\\1{20,}",
-        "[!?]{10,}"
       ]
     }
   ]

@@ -30,7 +30,8 @@ test('compiled rules combine custom rules with the small bundled defaults', () =
   ])));
   assert.ok(compiled.some((rule) => rule.id === 'custom-rule'));
   assert.ok(compiled.some((rule) => rule.id === 'obvious-promotion-spam'));
-  assert.ok(compiled.length <= 3);
+  assert.ok(compiled.some((rule) => rule.id === 'malicious-commands'));
+  assert.ok(compiled.length <= 4);
 });
 
 test('analysis matches configured patterns case-insensitively', () => {

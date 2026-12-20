@@ -36,12 +36,12 @@ jobs:
                 "patterns": ["t\\.me/[A-Za-z0-9_]+"]
               },
               {
-                "id": "malicious-command",
-                "description:": "Commands that installs malware"
-                "severity": "high",
+                "id": "repetitive-flood",
+                "description": "Excessively repeated characters or punctuation",
+                "severity": "low",
                 "patterns": [
-                  "iex\\s*\\(\\s*(new-object|irm|iwr)",
-                  "curl\\s+[^\\s]+\\s*\\|\\s*(ba)?sh"
+                  "(.)\\1{20,}",
+                  "[!?]{10,}"
                 ]
               }
             ]
