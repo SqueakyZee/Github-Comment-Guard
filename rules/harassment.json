@@ -1,0 +1,66 @@
+{
+  "rules": [
+    {
+      "id": "credential-harvesting",
+      "description": "Phishing, credential theft, or fake login pages",
+      "severity": "high",
+      "patterns": [
+        "phishing",
+        "credential\\s*(stealer|harvester|stuffing)",
+        "password\\s*(stealer|grabber|cracker)",
+        "account\\s*(stealer|grabber|hacker)",
+        "token\\s*(stealer|grabber|logger)",
+        "cookie\\s*(stealer|grabber|logger)",
+        "session\\s*(hijack|stealer)",
+        "fake\\s*(login|sign.?in|banking)\\s*(page|site)",
+        "spoofed\\s*(login|website|page)",
+        "scraped?\\s*credit\\s*cards?",
+        "cvv\\s*(dump|shop|checker)",
+        "card\\s*(dump|checker|gen)",
+        "cc\\s*(dump|checker|gen)\\b",
+        "fullz",
+        "bank\\s*drop",
+        "money\\s*mule"
+      ]
+    },
+    {
+      "id": "crypto-scam",
+      "description": "Cryptocurrency scams and drainer links",
+      "severity": "high",
+      "patterns": [
+        "crypto\\s*(drainer|stealer|grabber)",
+        "wallet\\s*(drainer|stealer|empty)",
+        "seed\\s*phrase\\s*(stealer|grabber|recovery)",
+        "nft\\s*drainer",
+        "solana\\s*drainer",
+        "eth\\s*drainer",
+        "double\\s*your\\s*(crypto|bitcoin|btc|eth|sol)",
+        "guaranteed\\s*(profit|returns?|roi)",
+        "100%\\s*(profit|returns?|roi|guaranteed)",
+        "free\\s*(crypto|bitcoin|btc|eth|sol|nft)\\b",
+        "airdrop\\s*(claim|scam|bot)",
+        "mint\\s*now\\s*(and\\s*)?(get|receive)",
+        "investment\\s*(opportunity|plan|scheme)",
+        "forex\\s*(signals?|trading|profit)",
+        "binary\\s*(options?|trading)"
+      ]
+    },
+    {
+      "id": "severe-harassment",
+      "description": "Severe harassment, threats, or doxxing",
+      "severity": "high",
+      "patterns": [
+        "i\\s+will\\s+(kill|murder|hurt|harm|rape)\\s+(you|u|him|her|them)",
+        "kill\\s+yourself",
+        "kys\\b",
+        "you\\s+should\\s+(die|be\\s+dead)",
+        "hope\\s+you\\s+(die|get\\s+cancer|get\\s+raped)",
+        "doxx(ed|ing)?",
+        "swat(ted|ing)?\\s+(him|her|them|you)",
+        "personal\\s+(address|phone|number)\\s+of",
+        "home\\s+address\\s+(is|of)",
+        "rape\\s+(threat|joke)"
+      ]
+    }
+  ]
+}

@@ -7,8 +7,8 @@
 // Zero runtime dependencies. Requires Node >= 16 (uses global fetch).
 
 const https = require('https');
-const { analyzeContext } = require('./context');
-const { calculateScore } = require('./scoring');
+const { analyzeContext: identifyIndicators } = require('./context');
+const { calculateScore: makeModerationDecision } = require('./scoring');
 
 const VERSION = '1.0.0';
 const SEVERITY_ORDER = { low: 0, medium: 1, high: 2 };
@@ -60,14 +60,23 @@ function loadBundledRules() {
   try {
     const fs = require('fs');
     const path = require('path');
-    const raw = fs
-      .readFileSync(path.join(__dirname, '..', 'rules', 'rules.json'), 'utf8')
-      .trim();
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    const items = Array.isArray(parsed)
-      ? parsed
-      : Array.isArray(parsed && parsed.rules) ? parsed.rules : [];
+    const rulesDir = path.join(__dirname, '..', 'rules');
+    const files = fs
+      .readdirSync(rulesDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+      .map((entry) => entry.name)
+      .sort();
+    const items = [];
+    for (const file of files) {
+      const raw = fs
+        .readFileSync(path.join(rulesDir, file), 'utf8')
+        .trim();
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      items.push(...(Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed && parsed.rules) ? parsed.rules : []));
+    }
     return items.filter((r) =>
       r && typeof r === 'object' &&
       Array.isArray(r.patterns) && r.patterns.length > 0);
@@ -219,8 +228,8 @@ function analyzeComment(content, rules) {
     hits.push({ rule: 'spam-heuristics', description: signal, severity: 'low', snippet: '', index: -1, length: 0 });
   }
 
-  const contextResult = analyzeContext(text, hits);
-  const { score, baseScore, level, assessment } = calculateScore(hits, contextResult);
+  const contextResult = identifyIndicators(text, hits);
+  const { score, baseScore, level, assessment } = makeModerationDecision(hits, contextResult);
 
   process.stdout.write(`[comment-guard] contextual assessment: ${assessment}\n`);
 
