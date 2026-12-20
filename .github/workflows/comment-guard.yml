@@ -1,4 +1,4 @@
-name: 'Comment Guard Moderation'
+name: "Comment Guard Moderation"
 
 on:
   issue_comment:
@@ -7,22 +7,22 @@ on:
     types: [created, edited]
   schedule:
     # Run once every 6 hours as a sweep across recent comments
-    - cron: '0 */6 * * *'
+    - cron: "0 */6 * * *"
   workflow_dispatch:
     inputs:
       action:
-        description: 'Action to take on flagged comments (comment, delete, or flag)'
+        description: "Action to take on flagged comments (comment, delete, or flag)"
         required: true
-        default: 'comment'
+        default: "comment"
         type: choice
         options:
           - comment
           - delete
           - flag
       severity:
-        description: 'Minimum severity level to flag (low, medium, or high)'
+        description: "Minimum severity level to flag (low, medium, or high)"
         required: true
-        default: 'medium'
+        default: "medium"
         type: choice
         options:
           - low
@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Run GitHub Comment Guard
         uses: ./
