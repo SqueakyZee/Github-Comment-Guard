@@ -1,6 +1,6 @@
 'use strict';
 
-// Minimal zero-dependency test runner for Node 16+.
+// Minimal zero-dependency test runner for Node 20+.
 
 const path = require('path');
 const fs = require('fs');

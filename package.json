@@ -1,7 +1,7 @@
 {
   "name": "github-comment-guard",
   "version": "1.0.0",
-  "description": "A free, open-source GitHub Action to detect, filter, and moderate malicious, suspicious, and unwanted comments.",
+  "description": "A zero-dependency GitHub Action that flags or removes comments matching configurable rules.",
   "main": "src/index.js",
   "type": "commonjs",
   "private": true,
@@ -10,13 +10,13 @@
     "test": "node test/run.js"
   },
   "engines": {
-    "node": ">=16"
+    "node": ">=20"
   },
   "keywords": [
     "github-action",
     "moderation",
     "spam",
-    "security",
+    "comment-filter",
     "comments"
   ],
   "license": "Unlicense",
