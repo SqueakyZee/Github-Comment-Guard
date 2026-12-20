@@ -90,7 +90,7 @@ You can extend or override built-in rules by passing inline JSON:
 
 ```yaml
 - name: Run Comment Guard
-  uses: SqueakyZee/Github-Comment-Guard@main
+  uses: SqueakyZee/Github-Comment-Guard@Heuristic-Scanner
   with:
     severity: "high"
     rules: |
