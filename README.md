@@ -29,7 +29,7 @@
 Add the following workflow to your repository in `.github/workflows/comment-guard.yml`:
 
 ```yaml
-name: 'Comment Moderation'
+name: "Comment Moderation"
 
 on:
   issue_comment:
@@ -47,40 +47,40 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Run GitHub Comment Guard
-        uses: SqueakyZee/Github-Comment-Guard@main
+        uses: SqueakyZee/Github-Comment-Guard@Heuristic-Scanner
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          action: 'comment'      # Options: 'comment', 'delete', 'flag'
-          severity: 'medium'     # Options: 'low', 'medium', 'high'
+          action: "comment" # Options: 'comment', 'delete', 'flag'
+          severity: "medium" # Options: 'low', 'medium', 'high'
 ```
 
 ---
 
 ## ⚙️ Inputs
 
-| Input | Description | Default | Required |
-|---|---|---|:---:|
-| `token` | GitHub token for API requests (`issues:write` / `pull-requests:write` required to moderate). | `${{ github.token }}` | No |
-| `action` | Action to take on flagged comments: `comment`, `delete`, or `flag`. | `comment` | No |
-| `severity` | Minimum severity threshold to act on: `low`, `medium`, or `high`. | `medium` | No |
-| `rules` | Inline JSON string of custom moderation rules. | `""` | No |
-| `rules-base64` | Base64-encoded JSON string of custom moderation rules. | `""` | No |
-| `comment-template`| Custom Markdown template for automated warning comments. | `""` | No |
-| `owner` | Restrict scanning only to repositories belonging to this owner handle. | `""` | No |
-| `max-comments` | Maximum recent comments to scan during sweep / cron events. | `100` | No |
-| `api-url` | GitHub API base URL (override for GitHub Enterprise Server). | `https://api.github.com` | No |
+| Input              | Description                                                                                  | Default                  | Required |
+| ------------------ | -------------------------------------------------------------------------------------------- | ------------------------ | :------: |
+| `token`            | GitHub token for API requests (`issues:write` / `pull-requests:write` required to moderate). | `${{ github.token }}`    |    No    |
+| `action`           | Action to take on flagged comments: `comment`, `delete`, or `flag`.                          | `comment`                |    No    |
+| `severity`         | Minimum severity threshold to act on: `low`, `medium`, or `high`.                            | `medium`                 |    No    |
+| `rules`            | Inline JSON string of custom moderation rules.                                               | `""`                     |    No    |
+| `rules-base64`     | Base64-encoded JSON string of custom moderation rules.                                       | `""`                     |    No    |
+| `comment-template` | Custom Markdown template for automated warning comments.                                     | `""`                     |    No    |
+| `owner`            | Restrict scanning only to repositories belonging to this owner handle.                       | `""`                     |    No    |
+| `max-comments`     | Maximum recent comments to scan during sweep / cron events.                                  | `100`                    |    No    |
+| `api-url`          | GitHub API base URL (override for GitHub Enterprise Server).                                 | `https://api.github.com` |    No    |
 
 ---
 
 ## 📤 Outputs
 
-| Output | Description |
-|---|---|
-| `scanned` | Number of comments scanned during the run. |
-| `flagged` | Number of comments flagged as suspicious or unwanted. |
-| `moderated` | Number of comments moderated (deleted or replied to). |
-| `level` | Highest severity level found among flagged comments (`low`, `medium`, `high`). |
-| `hits` | Total number of individual rule pattern hits. |
+| Output      | Description                                                                    |
+| ----------- | ------------------------------------------------------------------------------ |
+| `scanned`   | Number of comments scanned during the run.                                     |
+| `flagged`   | Number of comments flagged as suspicious or unwanted.                          |
+| `moderated` | Number of comments moderated (deleted or replied to).                          |
+| `level`     | Highest severity level found among flagged comments (`low`, `medium`, `high`). |
+| `hits`      | Total number of individual rule pattern hits.                                  |
 
 ---
 
@@ -92,7 +92,7 @@ You can extend or override built-in rules by passing inline JSON:
 - name: Run Comment Guard
   uses: SqueakyZee/Github-Comment-Guard@main
   with:
-    severity: 'high'
+    severity: "high"
     rules: |
       [
         {
@@ -111,10 +111,7 @@ You can extend or override built-in rules by passing inline JSON:
   "id": "unique-rule-id",
   "description": "Human-readable explanation",
   "severity": "low | medium | high",
-  "patterns": [
-    "regex-pattern-1",
-    "regex-pattern-2"
-  ]
+  "patterns": ["regex-pattern-1", "regex-pattern-2"]
 }
 ```
 
@@ -122,19 +119,19 @@ You can extend or override built-in rules by passing inline JSON:
 
 ## 🛡️ Built-in Rule Categories
 
-| Category | Severity | Description |
-|---|:---:|---|
-| **Remote Access Trojans & Botnets** | `high` | Meterpreter, Cobalt Strike, RAT builders, botnets, keyloggers, stressers. |
-| **Malicious Shell Commands** | `high` | `rm -rf /`, destructive `dd`, `mkfs`, curl/wget to bash, encoded PowerShell, certutil downloads. |
-| **Credential Theft & Phishing** | `high` | Token loggers, credential stealers, session hijackers, fake login portals, card dumps. |
-| **Crypto Scams & Drainers** | `high` | Wallet drainers, seed phrase grabbers, giveaway bots, fake NFT mints. |
-| **Malware Distribution** | `high` | Cracked binaries, keygens, obfuscators, FUD crypters, loaders. |
-| **Hate Speech & Targeted Violence**| `high` | Dehumanizing slurs, white supremacist slogans, incitement to violence. |
-| **Severe Harassment & Threats** | `high` | Doxxing, death threats, SWAT threats, self-harm incitement (`kys`). |
-| **Link Spam & SEO Schemes** | `medium` | Casino/gambling spam, illegal pharmacy links, cheap backlinks, follower farms. |
-| **Suspicious Shorteners & Hosts** | `medium` | High-risk URL shorteners, anonymous paste sites, suspicious TLDs, raw IP URLs. |
-| **AI Prompt Injection** | `medium` | Jailbreak attempts, "ignore previous instructions", system prompt extractors. |
-| **Repetitive Floods / Gibberish** | `low` | Bot-like character floods, repeated phrases, excessive punctuation. |
+| Category                            | Severity | Description                                                                                      |
+| ----------------------------------- | :------: | ------------------------------------------------------------------------------------------------ |
+| **Remote Access Trojans & Botnets** |  `high`  | Meterpreter, Cobalt Strike, RAT builders, botnets, keyloggers, stressers.                        |
+| **Malicious Shell Commands**        |  `high`  | `rm -rf /`, destructive `dd`, `mkfs`, curl/wget to bash, encoded PowerShell, certutil downloads. |
+| **Credential Theft & Phishing**     |  `high`  | Token loggers, credential stealers, session hijackers, fake login portals, card dumps.           |
+| **Crypto Scams & Drainers**         |  `high`  | Wallet drainers, seed phrase grabbers, giveaway bots, fake NFT mints.                            |
+| **Malware Distribution**            |  `high`  | Cracked binaries, keygens, obfuscators, FUD crypters, loaders.                                   |
+| **Hate Speech & Targeted Violence** |  `high`  | Dehumanizing slurs, white supremacist slogans, incitement to violence.                           |
+| **Severe Harassment & Threats**     |  `high`  | Doxxing, death threats, SWAT threats, self-harm incitement (`kys`).                              |
+| **Link Spam & SEO Schemes**         | `medium` | Casino/gambling spam, illegal pharmacy links, cheap backlinks, follower farms.                   |
+| **Suspicious Shorteners & Hosts**   | `medium` | High-risk URL shorteners, anonymous paste sites, suspicious TLDs, raw IP URLs.                   |
+| **AI Prompt Injection**             | `medium` | Jailbreak attempts, "ignore previous instructions", system prompt extractors.                    |
+| **Repetitive Floods / Gibberish**   |  `low`   | Bot-like character floods, repeated phrases, excessive punctuation.                              |
 
 ---
 
