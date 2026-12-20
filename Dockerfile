@@ -1,4 +1,4 @@
-FROM node:20-slim
+FROM node:24-bookworm-slim
 
 LABEL "repository"="https://github.com/SqueakyZee/Github-Comment-Guard"
 LABEL "homepage"="https://github.com/SqueakyZee/Github-Comment-Guard"
