@@ -1,48 +1,56 @@
-name: 'GitHub Comment Guard'
-description: 'Flag or remove comments that match your regular-expression rules.'
-author: 'SqueakyZee'
+name: "GitHub Comment Guard"
+description: "Flag or remove comments that match your regular-expression rules."
+author: "SqueakyZee"
 branding:
-  icon: 'shield'
-  color: 'green'
+  icon: "shield"
+  color: "green"
 
 inputs:
   token:
-    description: 'GitHub token; requires write permission only when action is delete'
+    description: "GitHub token; requires write permission only when action is delete"
     required: false
     default: ${{ github.token }}
   action:
-    description: 'Action for matching comments: flag or delete'
+    description: "Action for matching comments: flag or delete"
     required: false
-    default: 'flag'
+    default: "flag"
   severity:
-    description: 'Minimum rule severity to trigger action: low, medium, or high'
+    description: "Minimum rule severity to trigger action: low, medium, or high"
     required: false
-    default: 'medium'
+    default: "medium"
   rules:
-    description: 'Optional JSON array of custom rules (added to the bundled spam rules)'
+    description: "Optional JSON array of custom rules (added to the bundled rules)"
     required: false
-    default: ''
+    default: ""
+  trusted-associations:
+    description: 'Comma-separated author associations that are never scanned (e.g. OWNER,MEMBER,COLLABORATOR). Use "none" to scan everyone.'
+    required: false
+    default: "OWNER,MEMBER,COLLABORATOR"
+  scan-timeout-ms:
+    description: "Time limit for scanning one comment, in milliseconds (100 to 30000). A scan that exceeds it is stopped and the comment is treated as high severity."
+    required: false
+    default: "2000"
   api-url:
-    description: 'GitHub API base URL (only used when deleting a comment)'
+    description: "GitHub API base URL (HTTPS only; used when deleting a comment)"
     required: false
-    default: ''
+    default: ""
 
 outputs:
   scanned:
-    description: 'Number of comments scanned'
+    description: "Comments checked: 1, or 0 when the comment was skipped"
   flagged:
-    description: 'Number of suspicious/unwanted comments flagged'
+    description: "Number of comments that matched at or above the severity threshold"
   moderated:
-    description: 'Number of comments deleted'
+    description: "Number of comments deleted"
   level:
-    description: 'Highest severity level found among flagged comments'
+    description: "Highest severity among the matches of a flagged comment, otherwise low"
   hits:
-    description: 'Number of matching rule patterns in the comment'
+    description: "Number of rule matches in a flagged comment, otherwise 0"
   action:
-    description: 'Action configured for this run'
+    description: "Action configured for this run"
   severity:
-    description: 'Minimum severity configured for this run'
+    description: "Minimum severity configured for this run"
 
 runs:
-  using: 'docker'
-  image: 'Dockerfile'
+  using: "docker"
+  image: "Dockerfile"

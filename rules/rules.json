@@ -11,28 +11,70 @@
     },
     {
       "id": "malicious-commands",
-      "description": "Destructive or suspicious shell commands",
+      "description": "Destructive shell commands that have no place in a comment",
       "severity": "high",
       "patterns": [
-        "rm\\s+-rf\\s+/",
-        "mkfs\\.(ext[234]|ntfs|vfat)",
-        "dd\\s+if=/dev/(zero|urandom|random)\\s+of=/dev/",
-        ":(){\\s*:\\|:&\\s*};:",
-        "chmod\\s+777\\s+/",
-        "curl\\s+[^\\s]+\\s*\\|\\s*(ba)?sh",
-        "wget\\s+[^\\s]+\\s*\\|\\s*(ba)?sh",
-        "curl\\s+[^\\s]+\\s*\\|\\s*powershell",
-        "iex\\s*\\(\\s*(new-object|irm|iwr)",
-        "invoke-expression",
-        "powershell\\s+-enc",
-        "base64\\s+-d\\s*\\|\\s*(ba)?sh",
-        "certutil\\s+-urlcache",
-        "bitsadmin\\s+/transfer",
-        "regsvr32\\s+/u\\s+//s//i",
-        "mshta\\s+http",
-        "schtasks\\s+/create\\s+/sc\\s+.*powershell",
-        "at\\s+\\d+:\\d+\\s+.*cmd",
-        "reg\\s+add\\s+HKLM\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run"
+        "\\brm\\s+(?:-[a-z]*[rf][a-z]*\\s+){1,3}(?:--no-preserve-root\\s+)?/(?:\\s|\\*|$)",
+        "\\bdd\\s+if=/dev/(?:zero|urandom|random)\\s+of=/dev/(?:sd|hd|nvme|vd|mmcblk|disk)",
+        ":\\(\\)\\s*\\{\\s*:\\s*\\|\\s*:\\s*&\\s*\\}\\s*;\\s*:",
+        "\\bmkfs\\.(?:ext[234]|ntfs|vfat)\\b",
+        "\\bchmod\\s+(?:-R\\s+)?777\\s+/(?:\\s|\\*|$)"
+      ]
+    },
+    {
+      "id": "suspicious-windows-commands",
+      "description": "Windows download, persistence and execution techniques commonly used in malware",
+      "severity": "medium",
+      "patterns": [
+        "\\bcertutil\\s+-urlcache",
+        "\\bbitsadmin\\s+/transfer",
+        "\\bmshta\\s+http",
+        "\\bregsvr32\\b[^\\n]{0,200}\\bscrobj\\.dll\\b",
+        "\\bpowershell(?:\\.exe)?\\s+-enc",
+        "\\bschtasks\\s+/create\\s+[^\\n]{0,200}\\bpowershell\\b",
+        "\\bat\\s+\\d{1,2}:\\d{2}\\s+[^\\n]{0,100}\\bcmd(?:\\.exe)?\\b",
+        "\\breg\\s+add\\s+HKLM\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run"
+      ]
+    },
+    {
+      "id": "download-and-execute",
+      "description": "Pipes downloaded or decoded content into a shell or evaluator (also a common legitimate install pattern)",
+      "severity": "low",
+      "patterns": [
+        "\\b(?:curl|wget)\\s[^|\\n]{0,300}\\|\\s*(?:sudo\\s+)?(?:ba|z)?sh\\b",
+        "\\bbase64\\s+(?:-d|--decode)\\b[^|\\n]{0,100}\\|\\s*(?:sudo\\s+)?(?:ba|z)?sh\\b",
+        "\\b(?:curl|wget)\\s[^|\\n]{0,300}\\|\\s*powershell\\b",
+        "\\biex\\s*\\(\\s*(?:new-object|irm|iwr)\\b",
+        "\\binvoke-expression\\b"
+      ]
+    },
+    {
+      "id": "obfuscated-execution",
+      "description": "PowerShell execution built from disguised strings (format operator, split keywords, indexed environment variables)",
+      "severity": "high",
+      "patterns": [
+        "\\b(?:iex|irm|iwr|invoke-expression|invoke-restmethod|invoke-webrequest)\\b[^\\n]{0,200}\\{\\d+\\}[^\\n]{0,200}-f\\b",
+        "\\{\\d+\\}[^\\n]{0,200}-f\\s*[\"'][^\\n]{0,200}\\b(?:iex|irm|iwr|invoke-expression|invoke-restmethod|invoke-webrequest)\\b",
+        "[&.]\\s*\\(?\\s*[\"'](?:iex|invoke-expression)[\"']",
+        "\\$(?:env:comspec|pshome|verbosepreference)(?:\\.tostring\\(\\))?\\s*\\[\\s*\\d+(?:\\s*[,+]\\s*\\d+)*\\s*\\]"
+      ]
+    },
+    {
+      "id": "string-building-near-execution",
+      "description": "Execution cmdlet next to string-assembly or decoding operators",
+      "severity": "medium",
+      "patterns": [
+        "\\b(?:iex|invoke-expression)\\b[^\\n]{0,200}(?:-join|\\[char\\]|frombase64string|-replace|\\.replace\\()",
+        "(?:-join|\\[char\\]|frombase64string|-replace|\\.replace\\()[^\\n]{0,200}\\b(?:iex|invoke-expression)\\b"
+      ]
+    },
+    {
+      "id": "string-obfuscation-primitives",
+      "description": "Format operator filled with literal strings, or long chains of tiny concatenated strings",
+      "severity": "medium",
+      "patterns": [
+        "[\"'](?=[^\"'\\n]{0,300}\\{0\\})(?=[^\"'\\n]{0,300}\\{1\\})[^\"'\\n]{0,300}[\"']\\s*-f\\s*[\"']",
+        "(?:[\"'][^\"'\\n]{1,6}[\"']\\s*\\+\\s*){2,8}[\"'][^\"'\\n]{1,6}[\"']"
       ]
     }
   ]
