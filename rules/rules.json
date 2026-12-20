@@ -10,6 +10,32 @@
       ]
     },
     {
+      "id": "malicious-command",
+      "description": "Destructive or suspicious shell commands",
+      "severity": "high",
+      "patterns": [
+        "rm\\s+-rf\\s+/",
+        "mkfs\\.(ext[234]|ntfs|vfat)",
+        "dd\\s+if=/dev/(zero|urandom|random)\\s+of=/dev/",
+        ":(){\\s*:\\|:&\\s*};:",
+        "chmod\\s+777\\s+/",
+        "curl\\s+[^\\s]+\\s*\\|\\s*(ba)?sh",
+        "wget\\s+[^\\s]+\\s*\\|\\s*(ba)?sh",
+        "curl\\s+[^\\s]+\\s*\\|\\s*powershell",
+        "iex\\s*\\(\\s*(new-object|irm|iwr)",
+        "invoke-expression",
+        "powershell\\s+-enc",
+        "base64\\s+-d\\s*\\|\\s*(ba)?sh",
+        "certutil\\s+-urlcache",
+        "bitsadmin\\s+/transfer",
+        "regsvr32\\s+/u\\s+//s//i",
+        "mshta\\s+http",
+        "schtasks\\s+/create\\s+/sc\\s+.*powershell",
+        "at\\s+\\d+:\\d+\\s+.*cmd",
+        "reg\\s+add\\s+HKLM\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run"
+      ]
+    },
+    {
       "id": "repetitive-flood",
       "description": "Excessively repeated characters or punctuation",
       "severity": "low",

@@ -2,7 +2,7 @@
 
 A small GitHub Action that checks each new or edited issue and pull-request review comment against regular-expression rules. It can report matches in the Actions log or delete them.
 
-It does not scan comment history, post public replies, or try to decide whether arbitrary text is malicious. The bundled rules catch a couple of obvious promotion-spam patterns; add rules for the content you want to filter.
+It does not scan comment history, post public replies, or try to decide whether arbitrary text is malicious. The bundled rules catch a couple of obvious promotion-spam patterns and some malicious commands commonly posted while posing as helpful; add rules for the content you want to filter.
 
 ## Quick start
 
@@ -34,6 +34,15 @@ jobs:
                 "description": "Unwanted Telegram invitations",
                 "severity": "medium",
                 "patterns": ["t\\.me/[A-Za-z0-9_]+"]
+              },
+              {
+                "id": "malicious-command",
+                "description:": "Commands that installs malware"
+                "severity": "high",
+                "patterns": [
+                  "iex\\s*\\(\\s*(new-object|irm|iwr)",
+                  "curl\\s+[^\\s]+\\s*\\|\\s*(ba)?sh"
+                ]
               }
             ]
 ```
