@@ -1,13 +1,13 @@
 {
   "name": "github-comment-guard",
-  "version": "1.0.0",
-  "description": "A zero-dependency GitHub Action that flags or removes comments matching configurable rules.",
+  "version": "2.0.0",
+  "description": "A zero-dependency GitHub Action that detects, scores, and moderates suspicious GitHub comments.",
   "main": "src/index.js",
   "type": "commonjs",
   "private": true,
   "scripts": {
     "start": "node src/index.js",
-    "test": "node test/run.js"
+    "test": "node --test"
   },
   "engines": {
     "node": ">=24"
@@ -16,7 +16,7 @@
     "github-action",
     "moderation",
     "spam",
-    "comment-filter",
+    "security",
     "comments"
   ],
   "license": "Unlicense",

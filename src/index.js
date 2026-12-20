@@ -4,12 +4,31 @@
 const fs = require('fs');
 const path = require('path');
 const { Worker } = require('worker_threads');
-const { SEVERITY_ORDER, scanText, analyzeComment } = require('./scanner');
+const { SEVERITY_ORDER, MAX_REPORTED_HITS, analyzeComment, extractSnippet, scanText } = require('./scanner');
+const { analyzeContext } = require('./context');
+const { calculateScore } = require('./scoring');
 
+const VERSION = '2.0.0';
 const DEFAULT_TRUSTED_ASSOCIATIONS = 'OWNER,MEMBER,COLLABORATOR';
 const DEFAULT_SCAN_TIMEOUT_MS = 2000;
 const MIN_SCAN_TIMEOUT_MS = 100;
 const MAX_SCAN_TIMEOUT_MS = 30000;
+const MAX_COMMENTS_DEFAULT = 100;
+const MIN_SCORE = { low: 1, medium: 3, high: 6 };
+
+const LINK_RE = /https?:\/\/[^\s<>"'`)\]>,!?;]+/gi;
+const WORD_RE = /\b[A-Za-z]{4,}\b/g;
+const STOPWORDS = new Set([
+  'this', 'that', 'these', 'those', 'with', 'from', 'will', 'into',
+  'about', 'after', 'before', 'while', 'when', 'where', 'which',
+  'should', 'could', 'might', 'would', 'there', 'their', 'them',
+  'your', 'have', 'what', 'then', 'than', 'only', 'used', 'uses',
+  'user', 'file', 'code', 'line', 'link', 'comment', 'issue',
+  'github', 'things', 'little', 'better', 'please', 'hello',
+  'thanks', 'thank', 'working', 'following', 'current', 'really',
+  'looks', 'sound', 'found', 'going', 'knows', 'many', 'some',
+  'each', 'also', 'just', 'here', 'does', 'been', 'were'
+]);
 
 function trimStr(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -33,74 +52,224 @@ function normalizeSeverity(value, fallback = 'medium') {
   return SEVERITY_ORDER[normalized] !== undefined ? normalized : fallback;
 }
 
-function readRules(value, source) {
-  let parsed;
-  try {
-    parsed = JSON.parse(value);
-  } catch (error) {
-    throw new Error(`Invalid ${source} rules JSON: ${error.message}`);
-  }
+function normalizeAction(value, fallback = 'flag') {
+  const normalized = String(value || '').toLowerCase().trim();
+  return ['flag', 'comment', 'delete'].includes(normalized) ? normalized : fallback;
+}
 
+function asRuleItems(parsed, source) {
   const items = Array.isArray(parsed)
     ? parsed
     : parsed && Array.isArray(parsed.rules) ? parsed.rules : null;
   if (!items) {
     throw new Error(`${source} rules must be a JSON array or an object with a rules array.`);
   }
-
-  return items.map((item, index) => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      throw new Error(`${source} rule ${index + 1} must be an object.`);
-    }
-    if (!Array.isArray(item.patterns) || item.patterns.length === 0) {
-      throw new Error(`${source} rule ${index + 1} must include at least one pattern.`);
-    }
-
-    const patterns = item.patterns.map((pattern) => {
-      if (typeof pattern !== 'string' || pattern.length === 0) {
-        throw new Error(`${source} rule ${index + 1} patterns must be non-empty strings.`);
-      }
-      try {
-        return new RegExp(pattern, 'gi');
-      } catch (error) {
-        throw new Error(`${source} rule ${index + 1} has an invalid pattern ${JSON.stringify(pattern)}: ${error.message}`);
-      }
-    });
-
-    const severityInput = item.severity === undefined ? 'medium' : item.severity;
-    const normalizedSeverity = typeof severityInput === 'string'
-      ? severityInput.toLowerCase().trim()
-      : '';
-    if (SEVERITY_ORDER[normalizedSeverity] === undefined) {
-      throw new Error(`${source} rule ${index + 1} has invalid severity "${severityInput}".`);
-    }
-
-    return {
-      id: trimStr(item.id) || `rule-${index + 1}`,
-      description: trimStr(item.description) || trimStr(item.id) || `Rule ${index + 1}`,
-      severity: normalizedSeverity,
-      patterns
-    };
-  });
+  return items;
 }
 
-function loadBundledRules() {
-  const rulesPath = path.join(__dirname, '..', 'rules', 'rules.json');
-  return readRules(fs.readFileSync(rulesPath, 'utf8'), 'bundled');
+function compileRuleItem(item, index, source, { strict = true, log = () => {} } = {}) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) {
+    const msg = `${source} rule ${index + 1} must be an object.`;
+    if (strict) throw new Error(msg);
+    log(`[comment-guard] warning: ${msg}\n`);
+    return null;
+  }
+  if (!Array.isArray(item.patterns) || item.patterns.length === 0) {
+    const msg = `${source} rule ${index + 1} must include at least one pattern.`;
+    if (strict) throw new Error(msg);
+    log(`[comment-guard] warning: ${msg}\n`);
+    return null;
+  }
+
+  const patterns = [];
+  for (const pattern of item.patterns) {
+    if (typeof pattern !== 'string' || pattern.length === 0) {
+      const msg = `${source} rule ${index + 1} patterns must be non-empty strings.`;
+      if (strict) throw new Error(msg);
+      log(`[comment-guard] warning: ${msg}\n`);
+      return null;
+    }
+    try {
+      patterns.push(new RegExp(pattern, 'gi'));
+    } catch (error) {
+      const msg = `${source} rule ${index + 1} has an invalid pattern ${JSON.stringify(pattern)}: ${error.message}`;
+      if (strict) throw new Error(msg);
+      log(`[comment-guard] warning: ${msg}\n`);
+      return null;
+    }
+  }
+
+  const severityInput = item.severity === undefined ? 'medium' : item.severity;
+  const normalizedSeverity = typeof severityInput === 'string' ? severityInput.toLowerCase().trim() : '';
+  if (SEVERITY_ORDER[normalizedSeverity] === undefined) {
+    const msg = `${source} rule ${index + 1} has invalid severity "${severityInput}".`;
+    if (strict) throw new Error(msg);
+    log(`[comment-guard] warning: ${msg}\n`);
+    return null;
+  }
+
+  return {
+    id: trimStr(item.id) || `rule-${index + 1}`,
+    description: trimStr(item.description) || trimStr(item.id) || `Rule ${index + 1}`,
+    severity: normalizedSeverity,
+    patterns
+  };
+}
+
+function readRules(value, source, options) {
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch (error) {
+    throw new Error(`Invalid ${source} rules JSON: ${error.message}`);
+  }
+  const items = asRuleItems(parsed, source);
+  const rules = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const rule = compileRuleItem(items[i], i, source, options);
+    if (rule) rules.push(rule);
+  }
+  return rules;
 }
 
 function parseCustomRules(jsonText) {
   const trimmed = trimStr(jsonText);
-  return trimmed ? readRules(trimmed, 'custom') : [];
+  return trimmed ? readRules(trimmed, 'custom', { strict: true }) : [];
 }
 
-function compileRules(customRules = []) {
-  return [...customRules, ...loadBundledRules()];
+function decodeBase64Rules(value) {
+  const trimmed = trimStr(value);
+  if (!trimmed) return [];
+  let decoded;
+  try {
+    decoded = Buffer.from(trimmed, 'base64').toString('utf8');
+  } catch (error) {
+    throw new Error(`Invalid rules-base64 value: ${error.message}`);
+  }
+  return readRules(decoded, 'custom-base64', { strict: true });
+}
+
+function loadRuleFile(filePath, source, options) {
+  const raw = fs.readFileSync(filePath, 'utf8').trim();
+  if (!raw) return [];
+  return readRules(raw, source, options);
+}
+
+function loadBundledRules(rulesDir = path.join(__dirname, '..', 'rules')) {
+  const entries = fs.readdirSync(rulesDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+    .map((entry) => entry.name)
+    .sort();
+  const rules = [];
+  for (const file of entries) {
+    rules.push(...loadRuleFile(path.join(rulesDir, file), `bundled:${file}`, { strict: true }));
+  }
+  return rules;
+}
+
+function loadRepoConfig(repoPath = process.cwd(), log = () => {}) {
+  const configFile = path.join(repoPath, '.github', 'comment-guard.json');
+  if (!fs.existsSync(configFile)) return { rules: [], settings: {} };
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+  } catch (error) {
+    log(`[comment-guard] warning: failed to parse .github/comment-guard.json: ${error.message}\n`);
+    return { rules: [], settings: {} };
+  }
+  const items = Array.isArray(parsed)
+    ? parsed
+    : parsed && Array.isArray(parsed.rules) ? parsed.rules : [];
+  const settings = (parsed && !Array.isArray(parsed) && parsed.settings && typeof parsed.settings === 'object')
+    ? parsed.settings
+    : {};
+  const rules = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const rule = compileRuleItem(items[i], i, 'repo-config', { strict: false, log });
+    if (rule) rules.push(rule);
+  }
+  return { rules, settings };
+}
+
+function compileRules(customRules = [], rulesDir) {
+  return [...customRules, ...loadBundledRules(rulesDir)];
+}
+
+function linkHosts(content) {
+  const hosts = new Set();
+  for (const match of String(content || '').matchAll(LINK_RE)) {
+    const candidate = match[0].replace(/[).\]}>,!?;:]+$/, '');
+    try {
+      const host = new URL(candidate).hostname.toLowerCase();
+      if (host) hosts.add(host);
+    } catch { /* not a parseable URL */ }
+  }
+  return hosts;
+}
+
+function wordTokens(content) {
+  return (String(content || '').match(WORD_RE) || []).map((w) => w.toLowerCase());
+}
+
+function spamSignals(content) {
+  const signals = [];
+  const words = wordTokens(content);
+  const counts = new Map();
+  for (const word of words) {
+    if (STOPWORDS.has(word)) continue;
+    counts.set(word, (counts.get(word) || 0) + 1);
+  }
+  let repeats = 0;
+  for (const count of counts.values()) {
+    if (count >= 4) repeats += 1;
+  }
+  if (repeats >= 2) signals.push(`repeated non-stopword terms (x${repeats})`);
+
+  const hosts = linkHosts(content);
+  if (hosts.size >= 4) signals.push(`many distinct link hosts (${hosts.size})`);
+
+  const letters = String(content || '').replace(/[^A-Za-z]/g, '');
+  if (letters.length >= 40) {
+    const upper = letters.replace(/[^A-Z]/g, '').length;
+    if (upper / letters.length > 0.7) signals.push('mostly uppercase text');
+  }
+  return signals;
+}
+
+function analyzeCommentFull(content, rules) {
+  const text = String(content || '');
+  const result = analyzeComment(text, rules);
+
+  for (const signal of spamSignals(text)) {
+    result.hits.push({
+      rule: 'spam-heuristics',
+      description: signal,
+      severity: 'low',
+      index: -1,
+      length: 0,
+      snippet: ''
+    });
+  }
+  if (result.hits.length > MAX_REPORTED_HITS) result.hits.splice(MAX_REPORTED_HITS);
+
+  const context = analyzeContext(text, result.hits);
+  const scored = calculateScore(result.hits, context);
+  return {
+    hits: result.hits,
+    level: scored.level,
+    score: scored.score,
+    baseScore: scored.baseScore,
+    context,
+    assessment: scored.assessment
+  };
 }
 
 function shouldFlag(result, minimumSeverity) {
-  return result.hits.length > 0 &&
-    SEVERITY_ORDER[result.level] >= SEVERITY_ORDER[minimumSeverity];
+  if (!result || !Array.isArray(result.hits) || result.hits.length === 0) return false;
+  // Primary decision is severity-level based (clear, predictable). Contextual scoring
+  // is computed for reporting/triage and may raise the level; it does not suppress a
+  // direct rule match that already meets the configured severity threshold.
+  return SEVERITY_ORDER[result.level] >= SEVERITY_ORDER[minimumSeverity];
 }
 
 function parseScanTimeout(value) {
@@ -113,7 +282,7 @@ function parseScanTimeout(value) {
   return milliseconds;
 }
 
-// Same analysis as analyzeComment, but run in a worker thread that is stopped when
+// Same analysis as analyzeCommentFull, but run in a worker thread that is stopped when
 // it exceeds the time limit. A scan that cannot finish in time is treated as hostile
 // input (a crafted comment can make a badly written regex backtrack forever), so it
 // is reported as high severity instead of being silently skipped.
@@ -142,12 +311,19 @@ function analyzeCommentWithTimeout(content, rules, timeoutMs = DEFAULT_SCAN_TIME
     const timer = setTimeout(() => {
       finish(resolve, {
         timedOut: true,
-        level: 'high',
         hits: [{
           rule: 'scan-timeout',
           description: `Scanning exceeded ${timeoutMs} ms and was stopped; treated as hostile input`,
-          severity: 'high'
-        }]
+          severity: 'high',
+          index: -1,
+          length: 0,
+          snippet: ''
+        }],
+        level: 'high',
+        score: 999,
+        baseScore: 999,
+        context: { signals: [], summary: { warnings: 0, instructions: 0, indicators: 0 } },
+        assessment: 'Scan timed out and was treated as hostile input.'
       });
     }, timeoutMs);
 
@@ -168,8 +344,7 @@ function parseAssociations(value) {
 }
 
 function isTrustedAuthor(comment, trusted) {
-  return trusted.size > 0 &&
-    trusted.has(String(comment.author_association || '').toUpperCase());
+  return trusted.size > 0 && trusted.has(String(comment.author_association || '').toUpperCase());
 }
 
 function apiRoot(apiUrl) {
@@ -181,22 +356,53 @@ function apiRoot(apiUrl) {
   return root.replace(/\/+$/, '');
 }
 
-// Returns true when the comment was deleted and false when it was already gone.
+function buildHeaders(token, extra = {}) {
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'github-comment-guard',
+    'X-GitHub-Api-Version': '2022-11-28',
+    ...extra
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
+async function apiFetch(fetchImpl, token, apiUrl, route, options = {}) {
+  return fetchImpl(`${apiRoot(apiUrl)}${route}`, {
+    ...options,
+    headers: buildHeaders(token, options.headers)
+  });
+}
+
+async function apiJson(fetchImpl, token, apiUrl, route, options = {}) {
+  const response = await apiFetch(fetchImpl, token, apiUrl, route, options);
+  const text = await response.text();
+  let payload = null;
+  if (text) {
+    try { payload = JSON.parse(text); } catch { payload = null; }
+  }
+  if (!response.ok) {
+    const detail = (payload && payload.message) || text || response.statusText;
+    const error = new Error(`GitHub API ${response.status} on ${route}: ${detail}`);
+    error.status = response.status;
+    throw error;
+  }
+  return payload;
+}
+
+function commentRoute(comment, eventName) {
+  if (eventName === 'pull_request_review_comment') return 'pulls/comments';
+  if (comment && typeof comment.pull_request_review_id === 'number') return 'pulls/comments';
+  return 'issues/comments';
+}
+
 async function deleteComment(fetchImpl, token, apiUrl, repo, comment, eventName) {
   if (!/^\d+$/.test(String(comment.id || ''))) {
     throw new Error('The comment payload is missing a valid comment ID.');
   }
-  const route = eventName === 'pull_request_review_comment'
-    ? 'pulls/comments'
-    : 'issues/comments';
-  const response = await fetchImpl(`${apiRoot(apiUrl)}/repos/${repo}/${route}/${comment.id}`, {
-    method: 'DELETE',
-    headers: {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${token}`,
-      'User-Agent': 'github-comment-guard',
-      'X-GitHub-Api-Version': '2022-11-28'
-    }
+  const route = commentRoute(comment, eventName);
+  const response = await apiFetch(fetchImpl, token, apiUrl, `/repos/${repo}/${route}/${comment.id}`, {
+    method: 'DELETE'
   });
   if (response.status === 404) return false;
   if (!response.ok) {
@@ -204,6 +410,128 @@ async function deleteComment(fetchImpl, token, apiUrl, repo, comment, eventName)
     throw new Error(`GitHub API ${response.status} deleting comment ${comment.id}: ${detail || response.statusText}`);
   }
   return true;
+}
+
+function escapeMarkdown(text) {
+  return String(text).replace(/([\\`*_[\]{}()#.!|<>])/g, '\\$1');
+}
+
+function buildReport(report, customTemplate) {
+  let out = '';
+  if (customTemplate) {
+    const map = {
+      title: report.title,
+      repo: report.repo,
+      author: report.author,
+      authorUrl: report.authorUrl,
+      commentUrl: report.commentUrl,
+      level: report.level,
+      score: String(report.score),
+      hits: report.hits
+    };
+    out = customTemplate.replace(/\{\{(\w+)\}\}/g, (value, key) => {
+      if (key === 'hits') {
+        return report.hits
+          .map((h) => `- ${h.description} (${h.rule}, ${h.severity})`)
+          .join('\n');
+      }
+      return map[key] !== undefined ? String(map[key]) : '';
+    });
+  } else {
+    out = `# :shield: GitHub Comment Guard — ${report.title}\n\n`;
+    out += `| | |\n|---|---|\n`;
+    out += `| **Repo** | \`${report.repo}\` |\n`;
+    out += `| **Author** | @${escapeMarkdown(report.author)} |\n`;
+    out += `| **Level** | ${report.level} (score ${report.score}) |\n`;
+    out += `| **Comment** | ${report.commentUrl} |\n\n`;
+    out += `## Flagged patterns\n\n`;
+    for (const hit of report.hits) {
+      out += `- **${escapeMarkdown(hit.description || hit.rule)}** \`${hit.rule}\` · ${hit.severity}`;
+      if (hit.snippet) out += `\n  > ${escapeMarkdown(hit.snippet)}`;
+      out += '\n';
+    }
+    out += `\n> Auto-moderated by [GitHub Comment Guard](https://github.com/SqueakyZee/Github-Comment-Guard). Review and adjust rules as needed.\n`;
+  }
+  if (report.commentId) {
+    out += `\n<!-- comment-guard-ref: ${report.commentId} -->\n`;
+  }
+  return out;
+}
+
+function issueNumberFromComment(comment, event) {
+  if (comment && comment.issue_url) {
+    const number = String(comment.issue_url).split('/').pop();
+    if (/^\d+$/.test(number)) return number;
+  }
+  if (event && event.issue && event.issue.number) return String(event.issue.number);
+  if (event && event.pull_request && event.pull_request.number) return String(event.pull_request.number);
+  return '';
+}
+
+async function getAuthenticatedUser(fetchImpl, token, apiUrl) {
+  if (!token) return '';
+  try {
+    const user = await apiJson(fetchImpl, token, apiUrl, '/user');
+    return user && user.login ? String(user.login).toLowerCase() : '';
+  } catch {
+    return '';
+  }
+}
+
+async function hasAlreadyModerated(fetchImpl, token, apiUrl, repo, issueNumber, commentId) {
+  if (!commentId || !issueNumber) return false;
+  const comments = await apiJson(fetchImpl, token, apiUrl, `/repos/${repo}/issues/${issueNumber}/comments?per_page=100`);
+  if (!Array.isArray(comments)) return false;
+  const marker = `<!-- comment-guard-ref: ${commentId} -->`;
+  return comments.some((c) => c && typeof c.body === 'string' && c.body.includes(marker));
+}
+
+async function postComment(fetchImpl, token, apiUrl, repo, issueNumber, body) {
+  return apiJson(fetchImpl, token, apiUrl, `/repos/${repo}/issues/${issueNumber}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body })
+  });
+}
+
+async function fetchPage(fetchImpl, token, apiUrl, repo, route, page, perPage) {
+  const separator = route.includes('?') ? '&' : '?';
+  return apiJson(fetchImpl, token, apiUrl, `/repos/${repo}${route}${separator}per_page=${perPage}&page=${page}`);
+}
+
+async function fetchRecentComments(fetchImpl, token, apiUrl, repo, limit) {
+  const perPage = 100;
+  const collected = new Map();
+
+  async function fetchBatches(pathname) {
+    let page = 1;
+    while (collected.size < limit * 2 && page <= 5) {
+      const batch = await fetchPage(
+        fetchImpl,
+        token,
+        apiUrl,
+        repo,
+        `${pathname}${pathname.includes('?') ? '&' : '?'}sort=created&direction=desc`,
+        page,
+        perPage
+      );
+      if (!Array.isArray(batch) || batch.length === 0) break;
+      for (const item of batch) {
+        if (item && item.id) collected.set(String(item.id), item);
+      }
+      if (batch.length < perPage) break;
+      page += 1;
+    }
+  }
+
+  await Promise.all([
+    fetchBatches('/issues/comments'),
+    fetchBatches('/pulls/comments')
+  ]);
+
+  const all = Array.from(collected.values());
+  all.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+  return all.slice(0, limit);
 }
 
 function writeOutputs(summary, env = process.env) {
@@ -221,12 +549,21 @@ function readEvent(env = process.env) {
   return JSON.parse(fs.readFileSync(eventPath, 'utf8'));
 }
 
+function parsePositiveInt(value, fallback, min, max) {
+  const text = trimStr(value);
+  if (!text) return fallback;
+  const n = Number(text);
+  if (!Number.isInteger(n) || n < min || n > max) return fallback;
+  return n;
+}
+
 // env, fetchImpl and log default to the real process values; tests pass their own
 // so that nothing global has to be changed.
 async function main({
   env = process.env,
   fetchImpl = globalThis.fetch,
-  log = (line) => process.stdout.write(line)
+  log = (line) => process.stdout.write(line),
+  rulesDir
 } = {}) {
   const token = getInput('token', env) || trimStr(env.GITHUB_TOKEN);
   const repo = trimStr(env.GITHUB_REPOSITORY);
@@ -235,16 +572,15 @@ async function main({
   }
 
   const eventName = trimStr(env.GITHUB_EVENT_NAME);
-  if (!['issue_comment', 'pull_request_review_comment'].includes(eventName)) {
-    throw new Error('This action only supports issue_comment and pull_request_review_comment events.');
+  const supportedEvents = ['issue_comment', 'pull_request_review_comment', 'schedule', 'workflow_dispatch'];
+  if (eventName && !supportedEvents.includes(eventName)) {
+    throw new Error('This action supports issue_comment, pull_request_review_comment, schedule, and workflow_dispatch events.');
   }
 
-  const action = (getInput('action', env) || 'flag').toLowerCase();
-  if (!['flag', 'delete'].includes(action)) {
-    throw new Error(`Unknown action "${action}". Choose "flag" or "delete".`);
-  }
-  if (action === 'delete' && !token) {
-    throw new Error('Set the token input to a GitHub token when action is "delete".');
+  const actionInput = getInput('action', env) || 'flag';
+  const action = normalizeAction(actionInput);
+  if (action !== actionInput.toLowerCase()) {
+    throw new Error(`Unknown action "${actionInput}". Choose "flag", "comment", or "delete".`);
   }
 
   const severityInput = getInput('severity', env) || 'medium';
@@ -253,13 +589,41 @@ async function main({
     throw new Error(`Unknown severity "${severityInput}". Choose "low", "medium", or "high".`);
   }
 
-  // Validate configuration on every run, even for comments that end up skipped.
-  const rules = compileRules(parseCustomRules(getInput('rules', env)));
-  const trusted = parseAssociations(getInput('trusted-associations', env));
-  const scanTimeoutMs = parseScanTimeout(getInput('scan-timeout-ms', env));
+  const repoConfig = loadRepoConfig(env.GITHUB_WORKSPACE || process.cwd(), log);
+  const trusted = parseAssociations(getInput('trusted-associations', env) || repoConfig.settings['trusted-associations']);
+  const scanTimeoutMs = parseScanTimeout(getInput('scan-timeout-ms', env) || repoConfig.settings['scan-timeout-ms']);
+  const maxComments = parsePositiveInt(getInput('max-comments', env) || repoConfig.settings['max-comments'], MAX_COMMENTS_DEFAULT, 1, 1000);
+  const ownerFilter = (getInput('owner', env) || trimStr(repoConfig.settings.owner)).toLowerCase();
+  const dryRun = String(getInput('dry-run', env) || '').toLowerCase() === 'true';
+  const customTemplate = getInput('comment-template', env) || trimStr(repoConfig.settings['comment-template']);
 
+  const customRules = [
+    ...parseCustomRules(getInput('rules', env)),
+    ...decodeBase64Rules(getInput('rules-base64', env)),
+    ...repoConfig.rules
+  ];
+  const rules = compileRules(customRules, rulesDir);
+
+  if (action !== 'flag' && !token) {
+    throw new Error(`Set the token input to a GitHub token when action is "${action}".`);
+  }
+
+  const apiUrl = getInput('api-url', env) || trimStr(env.GITHUB_API_URL) || 'https://api.github.com';
   const skipped = { scanned: 0, flagged: 0, moderated: 0, action, severity, level: 'low', hits: 0 };
-  const event = readEvent(env);
+
+  if (ownerFilter && repo.split('/')[0].toLowerCase() !== ownerFilter) {
+    log(`[comment-guard] repo owner "${repo.split('/')[0]}" does not match owner filter "${ownerFilter}"; nothing to do.\n`);
+    writeOutputs(skipped, env);
+    return;
+  }
+
+  let event = {};
+  try {
+    event = readEvent(env);
+  } catch (error) {
+    // Scheduled/dispatch runs may not have a comment payload; only fail if event is required.
+    if (eventName === 'issue_comment' || eventName === 'pull_request_review_comment') throw error;
+  }
 
   if (event && event.action === 'deleted') {
     log('[comment-guard] comment was deleted; nothing to scan\n');
@@ -267,69 +631,155 @@ async function main({
     return;
   }
 
-  const comment = event && event.comment;
-  if (!comment || typeof comment.body !== 'string') {
+  // Only look up the authenticated user when we may post comments, to avoid
+  // self-reply loops and to keep flag/delete runs side-effect free.
+  const selfLogin = (!dryRun && action === 'comment' && token)
+    ? await getAuthenticatedUser(fetchImpl, token, apiUrl)
+    : '';
+
+  let comments;
+  const eventComment = event && event.comment;
+  const hasEventComment = eventComment && (typeof eventComment.body === 'string' || eventComment.html_url);
+  if (hasEventComment) {
+    comments = [eventComment];
+    log('[comment-guard] moderating the comment from the workflow event payload.\n');
+  } else if (eventName === 'issue_comment' || eventName === 'pull_request_review_comment') {
     throw new Error(`The ${eventName} event payload does not contain a comment body.`);
+  } else {
+    log(`[comment-guard] no event comment found; scanning up to ${maxComments} recent comments.\n`);
+    comments = await fetchRecentComments(fetchImpl, token, apiUrl, repo, maxComments);
   }
 
-  const author = comment.user && comment.user.login ? String(comment.user.login) : 'unknown';
-  if (isTrustedAuthor(comment, trusted)) {
-    log(`[comment-guard] skipped @${author} (${String(comment.author_association).toUpperCase()})\n`);
-    writeOutputs(skipped, env);
-    return;
-  }
-
-  const result = await analyzeCommentWithTimeout(comment.body, rules, scanTimeoutMs);
-  if (result.timedOut) {
-    log(`::warning title=Comment Guard::scan of comment ${comment.id || '?'} exceeded ${scanTimeoutMs} ms; treated as hostile\n`);
-  }
-  const flagged = shouldFlag(result, severity);
+  let flagged = 0;
   let moderated = 0;
+  let totalHits = 0;
+  let topLevel = 0;
+  let scanned = 0;
 
-  log(`[comment-guard] repo=${repo} event=${eventName} action=${action} rules=${rules.length}\n`);
-  if (flagged) {
-    log(`::notice title=Comment Guard::flagged comment ${comment.id || '?'} by @${author} (level ${result.level})\n`);
-    if (action === 'delete') {
-      const apiUrl = getInput('api-url', env) || trimStr(env.GITHUB_API_URL) || 'https://api.github.com';
-      const deleted = await deleteComment(fetchImpl, token, apiUrl, repo, comment, eventName);
-      moderated = deleted ? 1 : 0;
-      log(deleted
-        ? `[comment-guard] deleted comment ${comment.id} by @${author}\n`
-        : `[comment-guard] comment ${comment.id} was already gone\n`);
+  log(`[comment-guard] v${VERSION} · repo=${repo} · action=${action} · min-severity=${severity} · rules=${rules.length}\n`);
+
+  for (const comment of comments) {
+    if (!comment) continue;
+    const author = comment.user && comment.user.login ? String(comment.user.login) : 'unknown';
+    if (selfLogin && author.toLowerCase() === selfLogin) continue;
+    if (isTrustedAuthor(comment, trusted)) {
+      if (hasEventComment) {
+        log(`[comment-guard] skipped @${author} (${String(comment.author_association || '').toUpperCase()})\n`);
+        writeOutputs(skipped, env);
+        return;
+      }
+      continue;
     }
+    if (typeof comment.body !== 'string') continue;
+
+    scanned += 1;
+    const result = await analyzeCommentWithTimeout(comment.body, rules, scanTimeoutMs);
+    if (result.timedOut) {
+      log(`::warning title=Comment Guard::scan of comment ${comment.id || '?'} exceeded ${scanTimeoutMs} ms; treated as hostile\n`);
+    }
+    if (result.assessment) {
+      log(`[comment-guard] comment ${comment.id || '?'}: ${result.assessment}\n`);
+    }
+
+    if (!shouldFlag(result, severity)) continue;
+
+    flagged += 1;
+    totalHits += result.hits.length;
+    if (SEVERITY_ORDER[result.level] > topLevel) topLevel = SEVERITY_ORDER[result.level];
+    log(`::notice title=Comment Guard::flagged comment ${comment.id || '?'} by @${author} (level ${result.level}, score ${result.score})\n`);
+
+    if (action === 'flag') continue;
+
+    if (dryRun) {
+      log(`[comment-guard] dry-run enabled: skipping ${action} for comment ${comment.id || '?'}\n`);
+      continue;
+    }
+
+    if (action === 'delete') {
+      try {
+        const deleted = await deleteComment(fetchImpl, token, apiUrl, repo, comment, eventName);
+        if (deleted) {
+          moderated += 1;
+          log(`[comment-guard] deleted comment ${comment.id} by @${author}\n`);
+        } else {
+          log(`[comment-guard] comment ${comment.id} was already gone\n`);
+        }
+        continue;
+      } catch (error) {
+        log(`[comment-guard] warning: could not delete comment ${comment.id}: ${error.message}. Falling back to a moderation comment.\n`);
+      }
+    }
+
+    const issueNumber = issueNumberFromComment(comment, event);
+    if (!issueNumber) {
+      log('[comment-guard] warning: cannot resolve issue number for this comment; skipping moderation comment.\n');
+      continue;
+    }
+    if (action === 'comment' && await hasAlreadyModerated(fetchImpl, token, apiUrl, repo, issueNumber, comment.id)) {
+      log(`[comment-guard] already posted a moderation comment for ${comment.id}; skipping.\n`);
+      continue;
+    }
+
+    const report = buildReport({
+      title: 'flagged comment',
+      repo,
+      author,
+      authorUrl: (comment.user && comment.user.html_url) || '',
+      commentUrl: comment.html_url || '',
+      level: result.level,
+      score: result.score,
+      hits: result.hits,
+      commentId: comment.id
+    }, customTemplate);
+
+    await postComment(fetchImpl, token, apiUrl, repo, issueNumber, report);
+    moderated += 1;
   }
 
+  const levelName = Object.keys(SEVERITY_ORDER).find((k) => SEVERITY_ORDER[k] === topLevel) || 'low';
   const summary = {
-    scanned: 1,
-    flagged: flagged ? 1 : 0,
+    scanned,
+    flagged,
     moderated,
     action,
     severity,
-    level: flagged ? result.level : 'low',
-    hits: flagged ? result.hits.length : 0
+    level: levelName,
+    hits: totalHits
   };
   writeOutputs(summary, env);
-  log(`[comment-guard] done: scanned=1 flagged=${summary.flagged} moderated=${moderated}\n`);
+  log(`[comment-guard] done: scanned=${summary.scanned} flagged=${flagged} moderated=${moderated}\n`);
 }
 
 if (require.main === module) {
   main().catch((error) => {
-    process.stderr.write(`[comment-guard] ERROR: ${error.message}\n`);
+    process.stderr.write(`[comment-guard] ERROR: ${error && error.stack ? error.stack : String(error)}\n`);
     process.exitCode = 1;
   });
 }
 
 module.exports = {
-  analyzeComment,
+  analyzeComment: analyzeCommentFull,
   analyzeCommentWithTimeout,
   apiRoot,
+  buildReport,
   compileRules,
+  decodeBase64Rules,
+  extractSnippet,
+  hasAlreadyModerated,
   isTrustedAuthor,
+  issueNumberFromComment,
+  linkHosts,
+  loadBundledRules,
+  loadRepoConfig,
   main,
+  normalizeAction,
   normalizeSeverity,
   parseAssociations,
   parseCustomRules,
   parseScanTimeout,
   scanText,
-  shouldFlag
+  shouldFlag,
+  spamSignals
 };
+
+

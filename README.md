@@ -1,10 +1,25 @@
 # GitHub Comment Guard
 
-A small GitHub Action that checks each new or edited issue comment, pull-request conversation comment, and pull-request review comment against regular-expression rules. It can report matches in the Actions log or delete them.
+[![CI](https://github.com/SqueakyZee/Github-Comment-Guard/actions/workflows/ci.yml/badge.svg)](https://github.com/SqueakyZee/Github-Comment-Guard/actions/workflows/ci.yml)
+[![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue.svg)](http://unlicense.org/)
 
-It does not scan comment history, post public replies, or try to decide whether arbitrary text is malicious. The bundled rules catch obvious promotion spam, destructive shell commands, common Windows malware techniques, and PowerShell that has been disguised with string tricks (see [Bundled rules](#bundled-rules)). Add rules for the content you want to filter.
+**GitHub Comment Guard** is a zero-dependency GitHub Action that detects, scores, and moderates suspicious or unwanted comments on issues and pull requests.
 
-## Quick start
+It combines deterministic rule matching with lightweight context scoring and deobfuscation-aware scanning. It is designed to be predictable, auditable, and safe to run in CI.
+
+---
+
+## What it does
+
+- **Rule-based detection**: Regex rules catch spam, scams, malware indicators, destructive commands, harassment, and prompt-injection attempts.
+- **Separated rule files**: Bundled rules live in individual JSON files under `rules/` so categories can be reviewed and maintained independently.
+- **Context-aware scoring**: Warning language near a hit can reduce score; execution instructions near a hit can increase score. Rule severity remains the primary action threshold.
+- **Evasion detection**: Comments are scanned as-is and again after normalizing common PowerShell string obfuscation tricks (backticks, split strings, format-operator literals). Newly revealed matches are escalated as `evasion-detected`.
+- **Timeout safety**: Each comment scan runs in a worker with a configurable timeout (`scan-timeout-ms`). A timed-out scan is treated as high-severity hostile input.
+- **Flexible actions**: `flag` (log only), `comment` (post a moderation comment), or `delete` (remove the comment; falls back to comment when deletion is not possible).
+- **Safe defaults**: Trusted maintainers (`OWNER`, `MEMBER`, `COLLABORATOR`) are skipped by default; `dry-run` can disable mutating actions.
+
+## Quick start (safe)
 
 Create `.github/workflows/comment-guard.yml`:
 
@@ -25,134 +40,147 @@ jobs:
     runs-on: ubuntu-latest # Docker actions run on Linux runners only
     timeout-minutes: 2
     steps:
-      # In production, pin this to a release tag or a full commit SHA instead of @main.
       - uses: SqueakyZee/Github-Comment-Guard@main
         with:
           action: flag
-          rules: |
-            [
-              {
-                "id": "telegram-invite",
-                "description": "Unwanted Telegram invitations",
-                "severity": "medium",
-                "patterns": ["t\\.me/[A-Za-z0-9_]+"]
-              },
-              {
-                "id": "repetitive-flood",
-                "description": "Excessively repeated characters or punctuation",
-                "severity": "medium",
-                "patterns": [
-                  "(.)\\1{20,}",
-                  "[!?]{10,}"
-                ]
-              }
-            ]
+          severity: medium
 ```
 
-`flag` is the safe default: matching comments appear as a GitHub Actions notice and are counted in the outputs. It does not need a token or write permissions. Run in `flag` mode first and review the notices before you enable deletion.
+Start in `flag` mode. Review Action notices before enabling deletion or auto-comments.
 
-## Deleting matching comments
+## Comment / delete mode
 
-Deleting a comment is permanent and cannot be undone. When you are happy with what `flag` reports, switch to `delete` and grant write permissions:
+To post moderation comments or delete comments, grant write permissions and pass a token (the default workflow token is fine):
 
 ```yaml
 permissions:
-  issues: write # delete issue and pull-request conversation comments
-  pull-requests: write # delete pull-request review (inline) comments
+  contents: read
+  issues: write
+  pull-requests: write
 
 jobs:
-  guard:
+  moderate:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - uses: SqueakyZee/Github-Comment-Guard@main
         with:
-          action: delete
+          token: ${{ secrets.GITHUB_TOKEN }}
+          action: comment # or delete
+          severity: medium
 ```
 
-**You do not need to create or paste a token.** The `token` input defaults to the temporary `${{ github.token }}` that GitHub generates for every run. It is limited to the repository and expires when the job ends. Never put a token directly in a workflow file or anywhere else in the repository. If you really need a personal access token, store it as a repository secret and pass it as `token: ${{ secrets.YOUR_SECRET }}`.
+Notes:
+- Deleting comments is permanent.
+- `delete` falls back to posting a moderation comment if deletion fails (for example, insufficient permission on some PR review contexts).
+- On fork pull requests, GitHub may provide a read-only token; `flag` still works.
 
-Limitations to know about:
+## Sweep mode (scheduled / manual)
 
-- On pull requests from forks, `pull_request_review_comment` runs may get a read-only token, so deleting review comments there can fail. `flag` still works, and `issue_comment` runs are not affected.
-- Comments in GitHub Discussions are not supported.
+When no comment payload is present (for `schedule` or `workflow_dispatch`), the action scans recent issue/PR comments (up to `max-comments`).
+
+```yaml
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+```
 
 ## Inputs
 
-| Input                  | Default                     | Description                                                                                |
-| ---------------------- | --------------------------- | ------------------------------------------------------------------------------------------ |
-| `token`                | `${{ github.token }}`       | Token used for the GitHub API. Required only for deletion.                                 |
-| `action`               | `flag`                      | `flag` or `delete`.                                                                        |
-| `severity`             | `medium`                    | Minimum rule severity that triggers an action: `low`, `medium`, or `high`.                 |
-| `rules`                | Empty                       | Optional JSON array of custom rules. Custom rules are added to the bundled rules.          |
-| `trusted-associations` | `OWNER,MEMBER,COLLABORATOR` | Comma-separated author associations that are never scanned. Use `none` to scan everyone.   |
-| `scan-timeout-ms`      | `2000`                      | Time limit for scanning one comment, from `100` to `30000`. See [Time limit](#time-limit). |
-| `api-url`              | GitHub API URL              | Optional API base URL, useful with GitHub Enterprise Server. Must use HTTPS.               |
+| Input | Default | Description |
+| --- | --- | --- |
+| `token` | `${{ github.token }}` | GitHub token. Required for `comment`/`delete` and sweep mode. |
+| `action` | `flag` | `flag`, `comment`, or `delete`. |
+| `severity` | `medium` | Minimum severity to act on: `low`, `medium`, `high`. |
+| `rules` | empty | Optional JSON rules (array or `{ "rules": [...] }`). Added to bundled rules. |
+| `rules-base64` | empty | Optional base64-encoded JSON rules (same formats). |
+| `comment-template` | empty | Custom markdown template for moderation comments. Supports `{{author}}`, `{{repo}}`, `{{commentUrl}}`, `{{level}}`, `{{score}}`, `{{hits}}`, `{{title}}`, `{{authorUrl}}`. |
+| `owner` | empty | Only run when repo owner matches this value. |
+| `max-comments` | `100` | Max recent comments to scan in sweep mode (1-1000). |
+| `trusted-associations` | `OWNER,MEMBER,COLLABORATOR` | Author associations to skip. Use `none` to scan everyone. |
+| `scan-timeout-ms` | `2000` | Per-comment scan timeout (100-30000 ms). Timed-out scans are treated as high severity. |
+| `api-url` | GitHub API URL | GitHub API base URL (HTTPS only). Useful for GHES. |
+| `dry-run` | `false` | Detect/report only; do not delete or post comments. |
 
-Each rule has an optional `id` and `description`, an optional severity (defaults to `medium`), and one or more JavaScript regular expressions:
+## Outputs
+
+| Output | Description |
+| --- | --- |
+| `scanned` | Number of comments scanned. |
+| `flagged` | Comments flagged at/above the configured severity. |
+| `moderated` | Comments deleted or replied to. |
+| `level` | Highest flagged severity (`low` if none). |
+| `hits` | Total hits across flagged comments. |
+| `action` | Configured action. |
+| `severity` | Configured minimum severity. |
+
+## Bundled rules (separate files)
+
+Rules are loaded from `rules/*.json` (sorted by filename) and kept as separate category files:
+
+| File | Focus |
+| --- | --- |
+| `rules/malware.json` | RAT/malware terms, destructive commands, suspicious Windows commands, download-and-execute, obfuscation/evasion patterns. |
+| `rules/harassment.json` | Credential harvesting, crypto scams, severe harassment/threats. |
+| `rules/hate-speech.json` | Hate speech and targeted violent hate content. |
+| `rules/spam-and-abuse.json` | Promotion/spam, suspicious links/shorteners, prompt injection, low-effort floods. |
+
+### Rule format
 
 ```json
 {
   "id": "rule-id",
   "description": "What this rule matches",
   "severity": "medium",
-  "patterns": ["pattern-one", "pattern-two"]
+  "patterns": ["regex-one", "regex-two"]
 }
 ```
 
-Pass rules as a JSON array, or as an object containing a `rules` array. Patterns are case-insensitive. Invalid JSON, severity values, and regular expressions fail the action instead of being silently ignored.
+Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. Invalid custom rule JSON/patterns/severities fail the run (so misconfiguration is visible). Invalid repo config rules are skipped with a warning.
 
-### Trusted authors
+## Repository config (optional)
 
-By default, comments from the repository owner, organization members, and invited collaborators are not scanned. GitHub reports each commenter's relationship to the repository as an `author_association`: `OWNER`, `MEMBER` (a member of the organization that owns the repository, not just any GitHub user), `COLLABORATOR`, `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, `FIRST_TIMER`, or `NONE`. Set `trusted-associations` to change the list, or to `none` to scan everyone.
+You can add `.github/comment-guard.json`:
 
-## Bundled rules
+```json
+{
+  "settings": {
+    "action": "comment",
+    "severity": "medium",
+    "trusted-associations": "OWNER,MEMBER,COLLABORATOR",
+    "scan-timeout-ms": 2000
+  },
+  "rules": [
+    {
+      "id": "block-telegram-invite",
+      "description": "Unsolicited Telegram recruitment",
+      "severity": "high",
+      "patterns": ["t\\.me/[a-zA-Z0-9_]+", "telegram\\.me/"]
+    }
+  ]
+}
+```
 
-The default severity threshold is `medium`, so `low` rules only act when you set `severity: low`.
+Action inputs take precedence over repo config settings.
 
-| Rule                             | Severity | Matches                                                                                                                                        |
-| -------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `obvious-promotion-spam`         | medium   | Offers to buy or sell followers, likes, views, or subscribers.                                                                                 |
-| `malicious-commands`             | high     | Destructive commands such as `rm -rf /`, `dd` to a disk device, fork bombs, `mkfs`, and `chmod 777 /`.                                         |
-| `suspicious-windows-commands`    | medium   | Techniques such as `certutil -urlcache`, `bitsadmin /transfer`, `mshta`, `regsvr32` with `scrobj.dll`, and encoded PowerShell.                 |
-| `obfuscated-execution`           | high     | PowerShell execution built from disguised strings: format-operator tricks, split keywords, indexed environment variables.                      |
-| `string-building-near-execution` | medium   | `iex` or `Invoke-Expression` next to `-join`, `[char]`, `FromBase64String`, or `-replace`.                                                     |
-| `string-obfuscation-primitives`  | medium   | Format strings filled with literal values, or long chains of tiny concatenated strings.                                                        |
-| `download-and-execute`           | low      | Piping `curl` or `wget` output into a shell, and plain `Invoke-Expression`. Also a common legitimate install pattern, so it is off by default. |
+## Detection model
 
-The destructive-command rules are written to avoid common harmless commands such as `rm -rf /tmp/build` or `dd ... of=/dev/null`.
+1. **Scan**: Apply regex rules to the original comment.
+2. **Normalize & rescan**: Undo common PowerShell obfuscation tricks and rescan; newly revealed hits add an `evasion-detected` high-severity hit.
+3. **Heuristics**: Add low-severity spam signals (repetition, many distinct link hosts, mostly-uppercase text).
+4. **Context score**: Nearby warning/defensive language can reduce score; nearby execution instructions can increase score.
+5. **Decision**: Flag when the (possibly context-adjusted) severity meets/exceeds the configured threshold.
 
-## How scanning works
-
-### Evasion detection
-
-Each comment is scanned as written and again after common string tricks are undone: backticks inside words (``i`ex``), split strings (`'i'+'ex'`), and format strings with literal arguments (`"s{0}x" -f "fc"`). If a rule only matches after this clean-up, the comment is reported as `high` severity with an `evasion-detected` hit, because disguising a command is stronger evidence of intent than the command itself. This handles literal tricks only. Commands assembled from variables, encoded blobs, or downloaded second stages cannot be resolved by regular expressions.
-
-### Time limit
-
-A crafted comment can make a badly written regular expression take extremely long (catastrophic backtracking). Each comment is therefore scanned in a separate thread that is stopped after `scan-timeout-ms` (2 seconds by default; the bundled rules finish in a fraction of a second even on hostile 65,000-character comments). A scan that runs out of time is treated as hostile input: the comment is reported as `high` severity with a `scan-timeout` hit, and is deleted when `action` is `delete`. Test custom rules before enabling deletion, and keep `timeout-minutes` set on the job as a backstop.
-
-## Outputs
-
-| Output      | Description                                                                                                  |
-| ----------- | ------------------------------------------------------------------------------------------------------------ |
-| `scanned`   | `1` when a comment was checked, `0` when it was skipped (trusted author, or a deleted-comment event).        |
-| `flagged`   | Comments matching the selected severity threshold.                                                           |
-| `moderated` | Comments deleted (`0` if the comment was already gone).                                                      |
-| `level`     | Highest matching severity of a flagged comment, otherwise `low`.                                             |
-| `hits`      | Number of rule matches in a flagged comment, including `evasion-detected` and `scan-timeout`; otherwise `0`. |
-| `action`    | Configured action.                                                                                           |
-| `severity`  | Configured minimum severity.                                                                                 |
-
-## Notes
-
-- The workflow triggers on `issue_comment` and `pull_request_review_comment` events when a comment is created or edited. It does not sweep through old comments or run on a schedule.
-- Rules are regular expressions, not a content-classification or malware-detection system. Avoid broad patterns that match legitimate discussion.
-- The action runs in a Docker container (Node.js 24) and has no runtime package dependencies.
+This is pattern-based moderation, not malware execution or a full content classifier. Tune rules for your repository.
 
 ## Development
 
-Run the tests with `node --test`.
+```bash
+npm test
+```
+
+The test suite uses Node's built-in test runner (`node --test`).
 
 ## License
 

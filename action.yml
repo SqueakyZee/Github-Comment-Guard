@@ -1,5 +1,5 @@
 name: "GitHub Comment Guard"
-description: "Flag or remove comments that match your regular-expression rules."
+description: "Detect, score, and moderate suspicious GitHub comments using bundled and custom regex rules."
 author: "SqueakyZee"
 branding:
   icon: "shield"
@@ -7,49 +7,69 @@ branding:
 
 inputs:
   token:
-    description: "GitHub token; requires write permission only when action is delete"
+    description: "GitHub token; required for delete/comment actions and for sweep mode"
     required: false
     default: ${{ github.token }}
   action:
-    description: "Action for matching comments: flag or delete"
+    description: "Action for flagged comments: flag, comment, or delete"
     required: false
     default: "flag"
   severity:
-    description: "Minimum rule severity to trigger action: low, medium, or high"
+    description: "Minimum severity level to trigger action: low, medium, or high"
     required: false
     default: "medium"
   rules:
-    description: "Optional JSON array of custom rules (added to the bundled rules)"
+    description: "Optional JSON array (or object with rules array) of custom rules"
     required: false
     default: ""
+  rules-base64:
+    description: "Optional base64-encoded JSON rules (array or object with rules array)"
+    required: false
+    default: ""
+  comment-template:
+    description: "Optional custom markdown template for posted moderation comments"
+    required: false
+    default: ""
+  owner:
+    description: "Optional filter to only run when the repository owner matches"
+    required: false
+    default: ""
+  max-comments:
+    description: "Max recent comments to scan when not running on a direct comment event (default 100)"
+    required: false
+    default: "100"
   trusted-associations:
-    description: 'Comma-separated author associations that are never scanned (e.g. OWNER,MEMBER,COLLABORATOR). Use "none" to scan everyone.'
+    description: 'Comma-separated author associations never scanned (e.g. OWNER,MEMBER,COLLABORATOR). Use "none" to scan everyone.'
     required: false
     default: "OWNER,MEMBER,COLLABORATOR"
   scan-timeout-ms:
-    description: "Time limit for scanning one comment, in milliseconds (100 to 30000). A scan that exceeds it is stopped and the comment is treated as high severity."
+    description: "Time limit for scanning one comment, in milliseconds (100 to 30000). A timed-out scan is treated as high severity."
     required: false
     default: "2000"
   api-url:
-    description: "GitHub API base URL (HTTPS only; used when deleting a comment)"
+    description: "GitHub API base URL (HTTPS only; useful for GitHub Enterprise Server)"
     required: false
     default: ""
+  dry-run:
+    description: "Log and flag suspicious comments without deleting or posting comments"
+    required: false
+    default: "false"
 
 outputs:
   scanned:
-    description: "Comments checked: 1, or 0 when the comment was skipped"
+    description: "Number of comments scanned"
   flagged:
-    description: "Number of comments that matched at or above the severity threshold"
+    description: "Number of comments flagged at/above the configured threshold"
   moderated:
-    description: "Number of comments deleted"
+    description: "Number of comments moderated (deleted or replied to)"
   level:
-    description: "Highest severity among the matches of a flagged comment, otherwise low"
+    description: "Highest severity level found among flagged comments"
   hits:
-    description: "Number of rule matches in a flagged comment, otherwise 0"
+    description: "Total number of rule/pattern hits across flagged comments"
   action:
-    description: "Action configured for this run"
+    description: "Configured action"
   severity:
-    description: "Minimum severity configured for this run"
+    description: "Configured minimum severity"
 
 runs:
   using: "docker"
