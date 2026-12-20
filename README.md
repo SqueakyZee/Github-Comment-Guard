@@ -8,16 +8,6 @@ It does not scan comment history, post public replies, or try to decide whether 
 
 Create `.github/workflows/comment-guard.yml`:
 
-# GitHub Comment Guard
-
-A small GitHub Action that checks each new or edited issue and pull-request review comment against regular-expression rules. It can report matches in the Actions log or delete them.
-
-It does not scan comment history, post public replies, or try to decide whether arbitrary text is malicious. The bundled rules catch a couple of obvious promotion-spam patterns; add rules for the content you want to filter.
-
-## Quick start
-
-Create `.github/workflows/comment-guard.yml`:
-
 ```yaml
 name: Comment Guard
 
@@ -32,22 +22,10 @@ permissions:
 
 jobs:
   guard:
-  guard:
     runs-on: ubuntu-latest
     steps:
       - uses: SqueakyZee/Github-Comment-Guard@main
-      - uses: SqueakyZee/Github-Comment-Guard@main
         with:
-          action: flag
-          rules: |
-            [
-              {
-                "id": "telegram-invite",
-                "description": "Unwanted Telegram invitations",
-                "severity": "medium",
-                "patterns": ["t\\.me/[A-Za-z0-9_]+"]
-              }
-            ]
           action: flag
           rules: |
             [
@@ -64,22 +42,18 @@ jobs:
 
 ## Inputs
 
-| Input      | Default               | Description                                                                       |
-| ---------- | --------------------- | --------------------------------------------------------------------------------- |
-| `token`    | `${{ github.token }}` | Token used for the GitHub API. Required only for deletion.                        |
-| `action`   | `flag`                | `flag` or `delete`.                                                               |
-| `severity` | `medium`              | Minimum rule severity that triggers an action: `low`, `medium`, or `high`.        |
-| `rules`    | Empty                 | Optional JSON array of custom rules. Custom rules are added to the bundled rules. |
-| `api-url`  | GitHub API URL        | Optional API base URL, useful with GitHub Enterprise Server.                      |
+| Input | Default | Description |
+|---|---|---|
+| `token` | `${{ github.token }}` | Token used for the GitHub API. Required only for deletion. |
+| `action` | `flag` | `flag` or `delete`. |
+| `severity` | `medium` | Minimum rule severity that triggers an action: `low`, `medium`, or `high`. |
+| `rules` | Empty | Optional JSON array of custom rules. Custom rules are added to the bundled rules. |
+| `api-url` | GitHub API URL | Optional API base URL, useful with GitHub Enterprise Server. |
 
 Each rule has an optional `id` and `description`, an optional severity (defaults to `medium`), and one or more JavaScript regular expressions:
 
 ```json
 {
-  "id": "rule-id",
-  "description": "What this rule matches",
-  "severity": "medium",
-  "patterns": ["pattern-one", "pattern-two"]
   "id": "rule-id",
   "description": "What this rule matches",
   "severity": "medium",
@@ -91,15 +65,15 @@ Pass rules as a JSON array, or as an object containing a `rules` array. Patterns
 
 ## Outputs
 
-| Output      | Description                                                  |
-| ----------- | ------------------------------------------------------------ |
-| `scanned`   | Comments checked (one per supported event).                  |
-| `flagged`   | Comments matching the selected severity threshold.           |
-| `moderated` | Comments deleted.                                            |
-| `level`     | Highest matching severity, or `low` when there was no match. |
-| `hits`      | Number of matching rule patterns.                            |
-| `action`    | Configured action.                                           |
-| `severity`  | Configured minimum severity.                                 |
+| Output | Description |
+|---|---|
+| `scanned` | Comments checked (one per supported event). |
+| `flagged` | Comments matching the selected severity threshold. |
+| `moderated` | Comments deleted. |
+| `level` | Highest matching severity, or `low` when there was no match. |
+| `hits` | Number of matching rule patterns. |
+| `action` | Configured action. |
+| `severity` | Configured minimum severity. |
 
 ## Notes
 
