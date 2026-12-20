@@ -6,7 +6,7 @@ LABEL "maintainer"="SqueakyZee"
 
 WORKDIR /app
 
-COPY package.json ./
+COPY package.json package-lock.json ./
 COPY src ./src
 COPY rules ./rules
 
