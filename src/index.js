@@ -4,15 +4,13 @@
 // GitHub Comment Guard
 // Detects, filters, and moderates malicious, suspicious, and unwanted
 // comments on GitHub issues and pull requests.
-// Zero runtime dependencies. Requires Node >= 16 (uses global fetch).
+// Zero runtime dependencies. Requires Node >= 24 (uses global fetch).
 
-const https = require('https');
 const { analyzeContext: identifyIndicators } = require('./context');
 const { calculateScore: makeModerationDecision } = require('./scoring');
 
 const VERSION = '1.0.0';
 const SEVERITY_ORDER = { low: 0, medium: 1, high: 2 };
-const SEVERITY_MULTIPLIER = { low: 0.5, medium: 1, high: 2 };
 const MIN_SCORE = { low: 1, medium: 3, high: 6 };
 const SNIPPET_CONTEXT = 50;
 const SNIPPET_MAX = 100;
@@ -87,7 +85,6 @@ function loadBundledRules() {
 }
 
 function parseCustomRules(jsonText) {
-  if (!jsonText) return [];
   const trimmed = jsonText.trim();
   if (!trimmed) return [];
   let parsed;
@@ -115,6 +112,26 @@ function parseCustomRules(jsonText) {
     });
   }
   return rules;
+}
+
+function loadRepoConfig(repoPath) {
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const configFile = path.join(repoPath || process.cwd(), '.github', 'comment-guard.json');
+    if (!fs.existsSync(configFile)) return { rules: [], settings: {} };
+    const raw = fs.readFileSync(configFile, 'utf8').trim();
+    if (!raw) return { rules: [], settings: {} };
+    const parsed = JSON.parse(raw);
+    const items = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed && parsed.rules) ? parsed.rules : [];
+    const settings = (parsed && !Array.isArray(parsed) && parsed.settings) || {};
+    return { rules: items, settings };
+  } catch (error) {
+    process.stdout.write(`[comment-guard] warning: failed to load .github/comment-guard.json: ${error.message}\n`);
+    return { rules: [], settings: {} };
+  }
 }
 
 function compileRules(customRules) {
@@ -284,17 +301,37 @@ async function fetchPage(token, apiUrl, repo, path, page, perPage) {
 
 async function fetchRecentComments(token, apiUrl, repo, limit) {
   const perPage = 100;
-  const collected = [];
-  let page = 1;
-  while (collected.length < limit && page <= 10) {
-    const batch = await fetchPage(token, apiUrl, repo, '/issues/comments', page, perPage);
-    if (!Array.isArray(batch) || batch.length === 0) break;
-    collected.push(...batch);
-    if (batch.length < perPage) break;
-    page += 1;
+  const collected = new Map();
+
+  async function fetchBatches(path) {
+    let page = 1;
+    // Limit to 5 pages per type to avoid excessive API calls in sweep mode
+    while (collected.size < limit * 2 && page <= 5) {
+      const batch = await fetchPage(
+        token,
+        apiUrl,
+        repo,
+        `${path}${path.includes('?') ? '&' : '?'}sort=created&direction=desc`,
+        page,
+        perPage
+      );
+      if (!Array.isArray(batch) || batch.length === 0) break;
+      for (const item of batch) {
+        if (item && item.id) collected.set(String(item.id), item);
+      }
+      if (batch.length < perPage) break;
+      page += 1;
+    }
   }
-  collected.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  return collected.slice(0, limit);
+
+  await Promise.all([
+    fetchBatches('/issues/comments'),
+    fetchBatches('/pulls/comments')
+  ]);
+
+  const all = Array.from(collected.values());
+  all.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  return all.slice(0, limit);
 }
 
 async function deleteComment(token, apiUrl, repo, commentId) {
@@ -317,6 +354,18 @@ async function getAuthenticatedUser(token, apiUrl) {
   }
 }
 
+async function hasAlreadyModerated(token, apiUrl, repo, issueNumber, commentId) {
+  if (!commentId || !issueNumber) return false;
+  try {
+    const comments = await apiJson(token, apiUrl, `/repos/${repo}/issues/${issueNumber}/comments?per_page=100`);
+    if (!Array.isArray(comments)) return false;
+    const marker = `<!-- comment-guard-ref: ${commentId} -->`;
+    return comments.some((c) => c && typeof c.body === 'string' && c.body.includes(marker));
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // report
 // ---------------------------------------------------------------------------
@@ -326,6 +375,7 @@ function escapeMarkdown(text) {
 }
 
 function buildReport(report, customTemplate) {
+  let out = '';
   if (customTemplate) {
     const map = {
       title: report.title,
@@ -337,7 +387,7 @@ function buildReport(report, customTemplate) {
       score: String(report.score),
       hits: report.hits
     };
-    return customTemplate.replace(/\{\{(\w+)\}\}/g, (value, key) => {
+    out = customTemplate.replace(/\{\{(\w+)\}\}/g, (value, key) => {
       if (key === 'hits') {
         return report.hits
           .map((h) => '- ' + h.description + ' (' + h.rule + ', ' + h.severity + ')')
@@ -345,20 +395,24 @@ function buildReport(report, customTemplate) {
       }
       return map[key] !== undefined ? String(map[key]) : '';
     });
+  } else {
+    out = `# :shield: GitHub Comment Guard — ${report.title}\n\n`;
+    out += `| | |\n|---|---|\n`;
+    out += `| **Repo** | \`${report.repo}\` |\n`;
+    out += `| **Author** | @${report.author} |\n`;
+    out += `| **Level** | ${report.level} (score ${report.score}) |\n`;
+    out += `| **Comment** | ${report.commentUrl} |\n\n`;
+    out += `## Flagged patterns\n\n`;
+    for (const hit of report.hits) {
+      out += `- **${hit.description}** \`${hit.rule}\` · ${hit.severity}`;
+      if (hit.snippet) out += `\n  > ${escapeMarkdown(hit.snippet)}`;
+      out += '\n';
+    }
+    out += `\n> Auto-generated by [GitHub Comment Guard](https://github.com/SqueakyZee/Github-Comment-Guard). Review and adjust [rules](https://github.com/SqueakyZee/Github-Comment-Guard#rules) as needed.\n`;
   }
-  let out = `# :shield: GitHub Comment Guard — ${report.title}\n\n`;
-  out += `| | |\n|---|---|\n`;
-  out += `| **Repo** | \`${report.repo}\` |\n`;
-  out += `| **Author** | @${report.author} |\n`;
-  out += `| **Level** | ${report.level} (score ${report.score}) |\n`;
-  out += `| **Comment** | ${report.commentUrl} |\n\n`;
-  out += `## Flagged patterns\n\n`;
-  for (const hit of report.hits) {
-    out += `- **${hit.description}** \`${hit.rule}\` · ${hit.severity}`;
-    if (hit.snippet) out += `\n  > ${escapeMarkdown(hit.snippet)}`;
-    out += '\n';
+  if (report.commentId) {
+    out += `\n<!-- comment-guard-ref: ${report.commentId} -->\n`;
   }
-  out += `\n> Auto-generated by [GitHub Comment Guard](https://github.com/SqueakyZee/Github-Comment-Guard). Review and adjust [rules](https://github.com/SqueakyZee/Github-Comment-Guard#rules) as needed.\n`;
   return out;
 }
 
@@ -405,9 +459,10 @@ function writeOutputs(summary) {
       fail('OUTPUT', `Failed to write GITHUB_OUTPUT: ${error.message}`);
     }
   }
-  process.stdout.write('::set-output name=scanned::' + summary.scanned + '\n');
-  process.stdout.write('::set-output name=flagged::' + summary.flagged + '\n');
-  process.stdout.write('::set-output name=moderated::' + summary.moderated + '\n');
+  // Fallback for non-Actions environments or missing GITHUB_OUTPUT
+  for (const line of lines) {
+    process.stdout.write(`[comment-guard] output: ${line}\n`);
+  }
 }
 
 function issueNumberFromComment(comment, event) {
@@ -451,12 +506,21 @@ async function main() {
 
   if (ownerFilter && repo.split('/')[0].toLowerCase() !== ownerFilter) {
     process.stdout.write(`[comment-guard] repo owner "${repo.split('/')[0]}" does not match owner filter "${ownerFilter}"; nothing to do.\n`);
-    writeOutputs({ scanned: 0, flagged: 0, moderated: 0, action, severity, level: 0, hits: 0 });
+    writeOutputs({ scanned: 0, flagged: 0, moderated: 0, action, severity, level: severity, hits: 0 });
     return;
   }
 
   const customText = getInput('rules') || decodeBase64Rules(getInput('rules-base64'));
-  const rules = compileRules(parseCustomRules(customText));
+  const repoConfig = loadRepoConfig();
+  const parsedCustom = parseCustomRules(customText);
+  const repoRules = repoConfig.rules.map(item => ({
+    id: item.id,
+    description: item.description,
+    severity: normalizeSeverity(item.severity),
+    patterns: Array.isArray(item.patterns) ? item.patterns : []
+  })).filter(r => r.patterns.length > 0);
+
+  const rules = compileRules([...parsedCustom, ...repoRules]);
   if (rules.length === 0) {
     fail('CONFIG', 'No usable rules after merging custom and bundled rules.');
     process.exitCode = 1;
@@ -496,6 +560,12 @@ async function main() {
     process.stdout.write(`::notice title=Comment Guard::flagged comment ${comment.id || '?'} by @${author} (level ${result.level}, score ${result.score})\n`);
     if (action === 'flag') continue;
 
+    const dryRun = String(getInput('dry-run') || process.env.INPUT_DRY_RUN || '').toLowerCase() === 'true';
+    if (dryRun) {
+      process.stdout.write(`[comment-guard] dry-run enabled: skipping mutating action (${action}) for comment ${comment.id || '?'}\n`);
+      continue;
+    }
+
     if (action === 'delete' && comment.id) {
       try {
         await deleteComment(token, apiUrl, repo, comment.id);
@@ -509,6 +579,10 @@ async function main() {
 
     const issueNumber = issueNumberFromComment(comment, event);
     if (issueNumber) {
+      if (action === 'comment' && await hasAlreadyModerated(token, apiUrl, repo, issueNumber, comment.id)) {
+        process.stdout.write(`[comment-guard] already posted a moderation comment for ${comment.id}; skipping.\n`);
+        continue;
+      }
       const report = buildReport(
         {
           title: 'flagged comment',
@@ -518,7 +592,8 @@ async function main() {
           commentUrl: comment.html_url || '',
           level: result.level,
           score: result.score,
-          hits: result.hits
+          hits: result.hits,
+          commentId: comment.id
         },
         customTemplate
       );
@@ -565,6 +640,8 @@ module.exports = {
   linkHosts,
   spamSignals,
   extractSnippet,
-  analyzeContext,
-  calculateScore
+  analyzeContext: identifyIndicators,
+  calculateScore: makeModerationDecision,
+  hasAlreadyModerated,
+  issueNumberFromComment
 };

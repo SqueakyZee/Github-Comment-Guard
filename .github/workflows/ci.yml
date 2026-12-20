@@ -1,17 +1,17 @@
-name: 'CI'
+name: "CI"
 
 on:
   push:
-    branches: [main]
+    branches: [main, Heuristic-Scanner]
   pull_request:
-    branches: [main]
+    branches: [main, Heuristic-Scanner]
 
 jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [16.x, 18.x, 20.x]
+        node-version: [24.x, 26.x]
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
