@@ -50,7 +50,7 @@ Start in `flag` mode. Review Action notices before enabling deletion or auto-com
 
 ## Comment / delete mode
 
-To post moderation comments or delete comments, grant write permissions and pass a token (the default workflow token is fine):
+To post moderation comments or delete comments, grant write permissions and pass a token (GitHub creates one during workflow, manual addition not needed):
 
 ```yaml
 permissions:
@@ -65,12 +65,13 @@ jobs:
     steps:
       - uses: SqueakyZee/Github-Comment-Guard@main
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          action: comment # or delete
+          token: ${{ secrets.GITHUB_TOKEN }} # Note: NEVER provide a github token here, this is a token created by github while running, no interaction/adjustment by user needed
+          action: comment # or delete or flag
           severity: medium
 ```
 
 Notes:
+
 - Deleting comments is permanent.
 - `delete` falls back to posting a moderation comment if deletion fails (for example, insufficient permission on some PR review contexts).
 - On fork pull requests, GitHub may provide a read-only token; `flag` still works.
@@ -88,43 +89,43 @@ on:
 
 ## Inputs
 
-| Input | Default | Description |
-| --- | --- | --- |
-| `token` | `${{ github.token }}` | GitHub token. Required for `comment`/`delete` and sweep mode. |
-| `action` | `flag` | `flag`, `comment`, or `delete`. |
-| `severity` | `medium` | Minimum severity to act on: `low`, `medium`, `high`. |
-| `rules` | empty | Optional JSON rules (array or `{ "rules": [...] }`). Added to bundled rules. |
-| `rules-base64` | empty | Optional base64-encoded JSON rules (same formats). |
-| `comment-template` | empty | Custom markdown template for moderation comments. Supports `{{author}}`, `{{repo}}`, `{{commentUrl}}`, `{{level}}`, `{{score}}`, `{{hits}}`, `{{title}}`, `{{authorUrl}}`. |
-| `owner` | empty | Only run when repo owner matches this value. |
-| `max-comments` | `100` | Max recent comments to scan in sweep mode (1-1000). |
-| `trusted-associations` | `OWNER,MEMBER,COLLABORATOR` | Author associations to skip. Use `none` to scan everyone. |
-| `scan-timeout-ms` | `2000` | Per-comment scan timeout (100-30000 ms). Timed-out scans are treated as high severity. |
-| `api-url` | GitHub API URL | GitHub API base URL (HTTPS only). Useful for GHES. |
-| `dry-run` | `false` | Detect/report only; do not delete or post comments. |
+| Input                  | Default                     | Description                                                                                                                                                                |
+| ---------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `token`                | `${{ github.token }}`       | GitHub token. Required for `comment`/`delete` and sweep mode. No user token needed, Github provides automatically                                                          |
+| `action`               | `flag`                      | `flag`, `comment`, or `delete`.                                                                                                                                            |
+| `severity`             | `medium`                    | Minimum severity to act on: `low`, `medium`, `high`.                                                                                                                       |
+| `rules`                | empty                       | Optional JSON rules (array or `{ "rules": [...] }`). Added to bundled rules.                                                                                               |
+| `rules-base64`         | empty                       | Optional base64-encoded JSON rules (same formats).                                                                                                                         |
+| `comment-template`     | empty                       | Custom markdown template for moderation comments. Supports `{{author}}`, `{{repo}}`, `{{commentUrl}}`, `{{level}}`, `{{score}}`, `{{hits}}`, `{{title}}`, `{{authorUrl}}`. |
+| `owner`                | empty                       | Only run when repo owner matches this value.                                                                                                                               |
+| `max-comments`         | `100`                       | Max recent comments to scan in sweep mode (1-1000).                                                                                                                        |
+| `trusted-associations` | `OWNER,MEMBER,COLLABORATOR` | Author associations to skip. Use `none` to scan everyone.                                                                                                                  |
+| `scan-timeout-ms`      | `2000`                      | Per-comment scan timeout (100-30000 ms). Timed-out scans are treated as high severity.                                                                                     |
+| `api-url`              | GitHub API URL              | GitHub API base URL (HTTPS only). Useful for GHES.                                                                                                                         |
+| `dry-run`              | `false`                     | Detect/report only; do not delete or post comments.                                                                                                                        |
 
 ## Outputs
 
-| Output | Description |
-| --- | --- |
-| `scanned` | Number of comments scanned. |
-| `flagged` | Comments flagged at/above the configured severity. |
-| `moderated` | Comments deleted or replied to. |
-| `level` | Highest flagged severity (`low` if none). |
-| `hits` | Total hits across flagged comments. |
-| `action` | Configured action. |
-| `severity` | Configured minimum severity. |
+| Output      | Description                                        |
+| ----------- | -------------------------------------------------- |
+| `scanned`   | Number of comments scanned.                        |
+| `flagged`   | Comments flagged at/above the configured severity. |
+| `moderated` | Comments deleted or replied to.                    |
+| `level`     | Highest flagged severity (`low` if none).          |
+| `hits`      | Total hits across flagged comments.                |
+| `action`    | Configured action.                                 |
+| `severity`  | Configured minimum severity.                       |
 
 ## Bundled rules (separate files)
 
 Rules are loaded from `rules/*.json` (sorted by filename) and kept as separate category files:
 
-| File | Focus |
-| --- | --- |
-| `rules/malware.json` | RAT/malware terms, destructive commands, suspicious Windows commands, download-and-execute, obfuscation/evasion patterns. |
-| `rules/harassment.json` | Credential harvesting, crypto scams, severe harassment/threats. |
-| `rules/hate-speech.json` | Hate speech and targeted violent hate content. |
-| `rules/spam-and-abuse.json` | Promotion/spam, suspicious links/shorteners, prompt injection, low-effort floods. |
+| File                        | Focus                                                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `rules/malware.json`        | RAT/malware terms, destructive commands, suspicious Windows commands, download-and-execute, obfuscation/evasion patterns. |
+| `rules/harassment.json`     | Credential harvesting, crypto scams, severe harassment/threats.                                                           |
+| `rules/hate-speech.json`    | Hate speech and targeted violent hate content.                                                                            |
+| `rules/spam-and-abuse.json` | Promotion/spam, suspicious links/shorteners, prompt injection, low-effort floods.                                         |
 
 ### Rule format
 
