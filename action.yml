@@ -1,0 +1,60 @@
+name: 'GitHub Comment Guard'
+description: 'Free, open-source GitHub Action to automatically detect, filter, and moderate malicious, suspicious, and unwanted comments.'
+author: 'SqueakyZee'
+branding:
+  icon: 'shield'
+  color: 'green'
+
+inputs:
+  token:
+    description: 'GitHub token with issues:write and pull-requests:write permissions'
+    required: false
+    default: ${{ github.token }}
+  action:
+    description: 'Action to take when an unwanted comment is detected: comment, delete, or flag'
+    required: false
+    default: 'comment'
+  severity:
+    description: 'Minimum severity level to trigger action: low, medium, or high'
+    required: false
+    default: 'medium'
+  rules:
+    description: 'Optional inline JSON string of custom moderation rules'
+    required: false
+    default: ''
+  rules-base64:
+    description: 'Optional base64-encoded JSON string of custom moderation rules'
+    required: false
+    default: ''
+  comment-template:
+    description: 'Optional custom markdown template for posted moderation comments'
+    required: false
+    default: ''
+  owner:
+    description: 'Optional filter to only run when the repository owner matches'
+    required: false
+    default: ''
+  max-comments:
+    description: 'Max recent comments to scan when not running on a direct comment event (default 100)'
+    required: false
+    default: '100'
+  api-url:
+    description: 'GitHub API URL (defaults to https://api.github.com, customize for GitHub Enterprise)'
+    required: false
+    default: ''
+
+outputs:
+  scanned:
+    description: 'Number of comments scanned'
+  flagged:
+    description: 'Number of suspicious/unwanted comments flagged'
+  moderated:
+    description: 'Number of comments moderated (deleted or replied to)'
+  level:
+    description: 'Highest severity level found among flagged comments'
+  hits:
+    description: 'Total number of rule pattern hits across all comments'
+
+runs:
+  using: 'docker'
+  image: 'Dockerfile'

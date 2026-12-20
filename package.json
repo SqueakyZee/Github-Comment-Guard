@@ -1,0 +1,31 @@
+{
+  "name": "github-comment-guard",
+  "version": "1.0.0",
+  "description": "A free, open-source GitHub Action to detect, filter, and moderate malicious, suspicious, and unwanted comments.",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "private": true,
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node test/run.js"
+  },
+  "engines": {
+    "node": ">=16"
+  },
+  "keywords": [
+    "github-action",
+    "moderation",
+    "spam",
+    "security",
+    "comments"
+  ],
+  "license": "Unlicense",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SqueakyZee/Github-Comment-Guard.git"
+  },
+  "bugs": {
+    "url": "https://github.com/SqueakyZee/Github-Comment-Guard/issues"
+  },
+  "homepage": "https://github.com/SqueakyZee/Github-Comment-Guard#readme"
+}
