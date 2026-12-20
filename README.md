@@ -15,6 +15,7 @@
 - **Harassment & Hate Speech**: Flags targeted harassment, doxxing attempts, violent threats, and abusive content.
 - **Prompt Injection Defense**: Detects attempts to bypass LLM and AI assistant guardrails in comments.
 - **Link Shortener & Spam Heuristics**: Analyzes high-risk link shorteners, paste sites, and repetitive bot comment floods.
+- **Context-Aware Scoring**: Detections are scored in combination with surrounding context — warning language can mitigate a hit, while explicit execution instructions can aggravate it.
 - **Zero Runtime Dependencies**: Written entirely in vanilla Node.js using standard library features.
 - **Flexible Moderation Actions**:
   - `comment`: Automatically replies with a transparent markdown warning.
@@ -132,6 +133,39 @@ You can extend or override built-in rules by passing inline JSON:
 | **Suspicious Shorteners & Hosts**   | `medium` | High-risk URL shorteners, anonymous paste sites, suspicious TLDs, raw IP URLs.                   |
 | **AI Prompt Injection**             | `medium` | Jailbreak attempts, "ignore previous instructions", system prompt extractors.                    |
 | **Repetitive Floods / Gibberish**   |  `low`   | Bot-like character floods, repeated phrases, excessive punctuation.                              |
+
+---
+
+## 🧠 Context Analysis & Scoring
+
+Regex detections are only one part of the picture. A `rm -rf /` pasted into a comment is far more suspicious when it is presented as "copy and paste this into your terminal" than when it appears inside a security discussion that warns readers to be careful. GitHub Comment Guard therefore runs a **context-analysis pass** over each comment and combines the results with detection severity in a **separate scoring step**.
+
+### What the context analyzer looks for
+
+- **Warning language** — phrases that signal the author is discussing security *defensively* rather than acting maliciously:
+  `be careful`, `danger`, `dangerous`, `harmful`, `warning`, `caution`, `suspicious`, `malicious`, `unsafe`, `not recommended`, `use at your own risk`.
+- **Execution instructions** — phrases that invite a reader to run or copy the flagged content:
+  `run this`, `execute`, `copy and paste`, `type this`, `command to run`, `terminal`, `shell`, `powershell`, `bash`, `cmd.exe`, `in your console`.
+
+The analyzer records **where** each detection occurred in the original text (its `index` and `length`), so it can associate context with the hits it is actually near (within a 150-character window). It does **not** delete or suppress findings — it only produces contextual signals.
+
+### How scoring combines the two
+
+A dedicated scoring function starts from the raw severity of each detection (the *base score*) and then adjusts it based on the contextual evidence:
+
+| Contextual evidence                            | Effect on score                                  |
+| ---------------------------------------------- | ------------------------------------------------ |
+| Hit near **warning language**                  | Mitigated — score is reduced (`-1.5` per hit)    |
+| Hit near **execution instruction**             | Aggravated — score is increased (`+2.0` per hit) |
+
+The contextual assessment (base score, final score, and the reasons for any adjustment) is logged to the workflow output so you can see *why* a comment was scored the way it was:
+
+```text
+[comment-guard] contextual assessment: Base score = 6, Final score = 4.5. Mitigated by warning language (-1.5).
+[comment-guard] contextual assessment: Base score = 6, Final score = 8. Aggravated by execution instructions (+2).
+```
+
+The final score is what determines the comment's overall severity level and whether it meets the configured `severity` threshold. Because context only *modulates* the score, a genuinely malicious command with execution instructions is scored higher, while a harmless security discussion of the same pattern is scored lower — without losing the detection itself.
 
 ---
 

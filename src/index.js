@@ -7,6 +7,8 @@
 // Zero runtime dependencies. Requires Node >= 16 (uses global fetch).
 
 const https = require('https');
+const { analyzeContext } = require('./context');
+const { calculateScore } = require('./scoring');
 
 const VERSION = '1.0.0';
 const SEVERITY_ORDER = { low: 0, medium: 1, high: 2 };
@@ -155,6 +157,8 @@ function findHits(content, rule) {
         rule: rule.id,
         description: rule.description,
         severity: rule.severity,
+        index: match.index,
+        length: match[0].length,
         snippet: extractSnippet(content, match.index, match[0].length)
       });
       if (hits.length >= MAX_REPORTED_HITS) return hits;
@@ -212,20 +216,15 @@ function analyzeComment(content, rules) {
     hits.push(...findHits(text, rule));
   }
   for (const signal of spamSignals(text)) {
-    hits.push({ rule: 'spam-heuristics', description: signal, severity: 'low', snippet: '' });
+    hits.push({ rule: 'spam-heuristics', description: signal, severity: 'low', snippet: '', index: -1, length: 0 });
   }
 
-  let score = 0;
-  const severities = new Set();
-  for (const hit of hits) {
-    severities.add(hit.severity);
-    score += (SEVERITY_ORDER[hit.severity] + 1) * (SEVERITY_MULTIPLIER[hit.severity] || 1);
-  }
-  let level = 'low';
-  for (const severity of severities) {
-    if (SEVERITY_ORDER[severity] > SEVERITY_ORDER[level]) level = severity;
-  }
-  return { hits, score, level };
+  const contextResult = analyzeContext(text, hits);
+  const { score, baseScore, level, assessment } = calculateScore(hits, contextResult);
+
+  process.stdout.write(`[comment-guard] contextual assessment: ${assessment}\n`);
+
+  return { hits, score, baseScore, level, context: contextResult };
 }
 
 // ---------------------------------------------------------------------------
@@ -556,5 +555,7 @@ module.exports = {
   buildReport,
   linkHosts,
   spamSignals,
-  extractSnippet
+  extractSnippet,
+  analyzeContext,
+  calculateScore
 };
