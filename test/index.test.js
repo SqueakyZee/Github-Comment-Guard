@@ -259,7 +259,8 @@ test('repository config supplies action and severity when inputs are empty', asy
   assert.strictEqual(outputs.action, 'delete');
   assert.strictEqual(outputs.severity, 'low');
   assert.strictEqual(outputs.flagged, '1');
-  assert.strictEqual(calls[0].options.method, 'DELETE');
+  const deleteCall = calls.find((c) => c.options.method === 'DELETE');
+  assert.ok(deleteCall);
 
   const overridden = await runAction({
     env: {
@@ -276,16 +277,18 @@ test('repository config supplies action and severity when inputs are empty', asy
 
 test('delete mode removes an issue comment with the supplied token', async () => {
   const { calls, outputs } = await runAction({ env: { INPUT_ACTION: 'delete', INPUT_TOKEN: 'test-token' }, event: commentEvent('Buy followers today') });
-  assert.strictEqual(calls.length, 1);
-  assert.strictEqual(calls[0].url, 'https://api.github.com/repos/octo/repo/issues/comments/123');
-  assert.strictEqual(calls[0].options.method, 'DELETE');
-  assert.strictEqual(calls[0].options.headers.Authorization, 'Bearer test-token');
+  const deleteCall = calls.find((c) => c.options.method === 'DELETE');
+  assert.ok(deleteCall);
+  assert.strictEqual(deleteCall.url, 'https://api.github.com/repos/octo/repo/issues/comments/123');
+  assert.strictEqual(deleteCall.options.headers.Authorization, 'Bearer test-token');
   assert.strictEqual(outputs.moderated, '1');
 });
 
 test('delete mode uses the review-comment route for pull request review comments', async () => {
   const { calls } = await runAction({ env: { INPUT_ACTION: 'delete', INPUT_TOKEN: 't', GITHUB_EVENT_NAME: 'pull_request_review_comment' }, event: commentEvent('Buy followers today') });
-  assert.strictEqual(calls[0].url, 'https://api.github.com/repos/octo/repo/pulls/comments/123');
+  const deleteCall = calls.find((c) => c.options.method === 'DELETE');
+  assert.ok(deleteCall);
+  assert.strictEqual(deleteCall.url, 'https://api.github.com/repos/octo/repo/pulls/comments/123');
 });
 
 test('comment mode posts a moderation comment with marker', async () => {
@@ -303,7 +306,8 @@ test('comment mode posts a moderation comment with marker', async () => {
 
 test('dry-run prevents mutating actions', async () => {
   const { calls, outputs } = await runAction({ env: { INPUT_ACTION: 'delete', INPUT_TOKEN: 't', INPUT_DRY_RUN: 'true' }, event: commentEvent('Buy followers today') });
-  assert.strictEqual(calls.length, 0);
+  const mutating = calls.filter((c) => c.options.method === 'DELETE' || c.options.method === 'POST');
+  assert.strictEqual(mutating.length, 0);
   assert.strictEqual(outputs.flagged, '1');
   assert.strictEqual(outputs.moderated, '0');
 });
@@ -311,11 +315,13 @@ test('dry-run prevents mutating actions', async () => {
 test('trusted commenters are skipped by default but can be scanned with none', async () => {
   for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
     const { calls, outputs } = await runAction({ env: { INPUT_ACTION: 'delete', INPUT_TOKEN: 't' }, event: commentEvent('Buy followers today', { author_association: association }) });
-    assert.strictEqual(calls.length, 0, association);
+    const mutating = calls.filter((c) => c.options.method === 'DELETE' || c.options.method === 'POST');
+    assert.strictEqual(mutating.length, 0, association);
     assert.strictEqual(outputs.scanned, '0', association);
   }
   const scanned = await runAction({ env: { INPUT_ACTION: 'delete', INPUT_TOKEN: 't', 'INPUT_TRUSTED-ASSOCIATIONS': 'none' }, event: commentEvent('Buy followers today', { author_association: 'OWNER' }) });
-  assert.strictEqual(scanned.calls.length, 1);
+  const deleteCalls = scanned.calls.filter((c) => c.options.method === 'DELETE');
+  assert.strictEqual(deleteCalls.length, 1);
 });
 
 test('deleted-comment events are ignored and unsupported events rejected', async () => {

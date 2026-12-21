@@ -405,6 +405,15 @@ function buildReport(report, customTemplate) {
   return out;
 }
 
+function isOwnBotAuthor(comment, selfLogin) {
+  const author = comment && comment.user && comment.user.login ? String(comment.user.login).toLowerCase() : '';
+  if (!author) return false;
+  if (selfLogin && author === selfLogin) return true;
+  // GitHub Actions bot identity (from GitHub payload identity, not comment content).
+  if (author === 'github-actions[bot]') return true;
+  return false;
+}
+
 function issueNumberFromComment(comment, event) {
   if (comment && comment.issue_url) {
     const number = String(comment.issue_url).split('/').pop();
@@ -600,9 +609,9 @@ async function main({
     return;
   }
 
-  // Only look up the authenticated user when we may post comments, to avoid
-  // self-reply loops and to keep flag/delete runs side-effect free.
-  const selfLogin = (!dryRun && action === 'comment' && token)
+  // Look up the authenticated user when a token is available so the action can
+  // skip its own comments regardless of action/dry-run settings.
+  const selfLogin = token
     ? await getAuthenticatedUser(fetchImpl, token, apiUrl)
     : '';
 
@@ -627,11 +636,19 @@ async function main({
 
   log(`[comment-guard] v${VERSION} · repo=${repo} · action=${action} · min-severity=${severity} · rules=${rules.length}\n`);
 
-for (const comment of comments) {
+  for (const comment of comments) {
     if (!comment) continue;
     if (!isCommentWithinAge(comment, commentAgeHours)) continue;
     const author = comment.user && comment.user.login ? String(comment.user.login) : 'unknown';
-    if (selfLogin && author.toLowerCase() === selfLogin) continue;
+    // Identity-based only (not content-based) to prevent spoof bypasses.
+    if (isOwnBotAuthor(comment, selfLogin)) {
+      if (hasEventComment) {
+        log(`[comment-guard] skipped comment ${comment.id || '?'} (own bot comment)\n`);
+        writeOutputs(skipped, env);
+        return;
+      }
+      continue;
+    }
     if (isTrustedAuthor(comment, trusted)) {
       if (hasEventComment) {
         log(`[comment-guard] skipped @${author} (${String(comment.author_association || '').toUpperCase()})\n`);
