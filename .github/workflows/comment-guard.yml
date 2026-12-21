@@ -1,50 +1,28 @@
-name: "Comment Guard Moderation"
+name: Comment Guard
 
 on:
   issue_comment:
     types: [created, edited]
   pull_request_review_comment:
     types: [created, edited]
-  schedule:
-    # Run once every 6 hours as a sweep across recent comments
-    - cron: "0 */6 * * *"
-  workflow_dispatch:
-    inputs:
-      action:
-        description: "Action to take on flagged comments (comment, delete, or flag)"
-        required: true
-        default: "comment"
-        type: choice
-        options:
-          - comment
-          - delete
-          - flag
-      severity:
-        description: "Minimum severity level to flag (low, medium, or high)"
-        required: true
-        default: "medium"
-        type: choice
-        options:
-          - low
-          - medium
-          - high
+  workflow_dispatch: {}   # lets you run a manual sweep
 
 permissions:
   contents: read
-  issues: write
-  pull-requests: write
+  issues: write          # needed for comment/delete
+  pull-requests: write   # needed for PR comments/delete
 
 jobs:
-  moderate:
-    runs-on: ubuntu-latest
+  guard:
+    runs-on: ubuntu-latest   # Docker actions run on Linux runners only
     timeout-minutes: 5
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Run GitHub Comment Guard
-        uses: ./
+      - uses: actions/checkout@v6
+      - name: Run Comment Guard
+        uses: ./             # use SqueakyZee/Github-Comment-Guard@main when consuming from another repo
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          action: ${{ inputs.action || 'comment' }}
-          severity: ${{ inputs.severity || 'medium' }}
+          action: flag       # start with: flag (safest) -> comment -> delete
+          severity: medium
+          trusted-associations: none   # IMPORTANT: default skips OWNER/MEMBER/COLLABORATOR (your own comments)
+          dry-run: false
