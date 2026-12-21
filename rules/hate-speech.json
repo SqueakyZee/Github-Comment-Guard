@@ -2,7 +2,7 @@
   "rules": [
     {
       "id": "hate-speech",
-      "description": "Hate speech and targeted harassment",
+      "description": "Hate speech and targeted violent hate content",
       "severity": "high",
       "patterns": [
         "kill\\s+(all\\s+)?(jews|muslims|blacks|whites|gays|trans)",
@@ -21,37 +21,21 @@
     },
     {
       "id": "extreme-hate-speech",
-      "description": "Extreme hate speech and targeted harassment",
+      "description": "Unambiguous slurs and derogatory hate speech",
       "severity": "high",
       "patterns": [
-        "nigger",
-        "faggot",
-        "fag",
-        "slut",
-        "dike",
-        "dyke",
-        "chink",
-        "whore",
-        "pussy",
-        "dipshit",
-        "dumbass",
-        "ching-chong",
-        "ching\\s+chong",
-        "tranny",
-        "darkie",
-        "beaner",
-        "dickgirl",
-        "shemale",
-        "fucktard",
-        "fuckwad",
-        "retard",
-        "jigaboo",
-        "lady-boy",
-        "ladyboy",
-        "lady\\s+boy",
-        "negro",
-        "twat",
-        "cunt"
+        "\\b(nigger|faggot|chink|tranny|beaner|jigaboo|negro|kike|spic|gook|wetback|kike)[s]?\\b",
+        "\\b(fag|dike|dyke|whore|cunt|twat)[s]?\\b",
+        "\\bching-chong\\b",
+        "\\bching\\s+chong\\b"
+      ]
+    },
+    {
+      "id": "polysemous-slurs-medium",
+      "description": "Polysemous or potentially ambiguous terms monitored at medium severity",
+      "severity": "medium",
+      "patterns": [
+        "(?<!\\b(the|term|word|quote|slur|said)\\s+)\\b(fag|dyke|dike|pussy|slut)[s]?\\b"
       ]
     }
   ]
