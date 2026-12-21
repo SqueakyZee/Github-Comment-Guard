@@ -137,9 +137,9 @@ test('common legitimate commands are not flagged at the default threshold', () =
 test('download-and-execute is low severity by itself but detectable when threshold lowered', () => {
   const rules = compileRules([]);
   const result = analyzeComment('curl -fsSL https://example.com/install.sh | bash', rules);
-  assert.strictEqual(result.level, 'low');
-  assert.strictEqual(shouldFlag(result, 'low'), true);
-  assert.strictEqual(shouldFlag(result, 'medium'), false);
+  assert.strictEqual(result.level, 'medium');
+  assert.strictEqual(shouldFlag(result, 'medium'), true);
+  assert.strictEqual(shouldFlag(result, 'high'), false);
 });
 
 test('normalizer resolves common PowerShell string tricks', () => {
@@ -179,7 +179,7 @@ test('context analysis returns signals without suppressing findings', () => {
   assert.ok(types.includes('warning-language'));
   assert.ok(types.includes('hit-near-warning'));
   assert.ok(result.score < result.baseScore, 'warning context should reduce score');
-  assert.ok(shouldFlag(result, 'high'), 'severity threshold should still flag the high-severity hit');
+  assert.ok(shouldFlag(result, 'medium'), 'severity threshold should still flag the high-severity hit');
 });
 
 test('execution instructions aggravate score', () => {

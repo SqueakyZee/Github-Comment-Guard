@@ -1,0 +1,48 @@
+{
+  "rules": [
+    {
+      "id": "illicit-goods-drugs",
+      "description": "Sale or distribution of illegal drugs, prescription medications without prescription, or controlled substances",
+      "severity": "high",
+      "patterns": [
+        "buy\\s+(drugs|cocaine|heroin|meth|fentanyl|ecstasy|mdma|lsd|weed|cannabis)\\s+(online|cheap|fast|bulk)",
+        "sell\\s+(drugs|cocaine|heroin|meth|fentanyl|ecstasy|mdma|lsd)\\s+(online|cheap|fast|bulk)",
+        "darkweb\\s+(market|vendor|shop|drugs)",
+        "darknet\\s+(market|vendor|shop|drugs)",
+        "vendor\\s+for\\s+(cocaine|heroin|meth|fentanyl|pills)",
+        "prescription\\s+(pills|drugs)\\s+without\\s+prescription",
+        "xanax\\s+(bars?|for\\s+sale|bulk|shipping)",
+        "percocet\\s+(for\\s+sale|bulk|shipping)",
+        "oxycodone\\s+(for\\s+sale|bulk|shipping)",
+        "adderall\\s+(for\\s+sale|bulk|shipping)",
+        "buy\\s+weed\\s+online",
+        "weed\\s+delivery\\s+service\\s+no\\s+id",
+        "cannabis\\s+mail\\s+order",
+        "liquid\\s+lsd\\s+for\\s+sale",
+        "mdma\\s+crystals\\s+for\\s+sale",
+        "pure\\s+cocaine\\s+for\\s+sale",
+        "fentanyl\\s+patches?\\s+for\\s+sale"
+      ]
+    },
+    {
+      "id": "illicit-goods-weapons",
+      "description": "Sale or distribution of firearms, explosives, counterfeit goods, or stolen data",
+      "severity": "high",
+      "patterns": [
+        "buy\\s+(guns?|firearms?|ghost\\s+guns?|silencers?)\\s+(online|without\\s+background\\s+check)",
+        "sell\\s+(guns?|firearms?|ghost\\s+guns?|silencers?)\\s+(online|without\\s+background\\s+check)",
+        "untraceable\\s+firearms?",
+        "ghost\\s+gun\\s+(kit|lower|receiver|for\\s+sale)",
+        "firearms?\\s+without\\s+serial\\s+number",
+        "stolen\\s+(credit\\s+cards?|bank\\s+accounts?|passwords?|identities)",
+        "counterfeit\\s+(money|currency|banknotes|bills|passports|ids)",
+        "fake\\s+(passports?|drivers?\\s+license|ids?)\\s+for\\s+sale",
+        "ssn\\s+(dumps?|shop|list)",
+        "fullz\\s+(for\\s+sale|shop|database)",
+        "stolen\\s+paypal\\s+accounts?",
+        "cracked\\s+netflix\\s+accounts?",
+        "hacked\\s+accounts?\\s+for\\s+sale"
+      ]
+    }
+  ]
+}

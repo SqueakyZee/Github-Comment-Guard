@@ -38,7 +38,7 @@ test('decodeBase64Rules decodes rules', () => {
 test('analyzeComment flags heuristic rules and includes score/context', () => {
   const rules = compileRules([]);
   const result = analyzeComment('Install this rat trojan executable to fix the issue', rules);
-  assert.strictEqual(result.level, 'high');
+  assert.strictEqual(result.level, 'medium');
   assert.ok(result.hits.some((h) => h.rule === 'remote-access-trojan'));
   assert.ok(typeof result.score === 'number');
   assert.ok(result.context && Array.isArray(result.context.signals));

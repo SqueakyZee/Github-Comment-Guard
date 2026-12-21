@@ -138,6 +138,10 @@ Rules are loaded from `rules/*.json` (sorted by filename) and kept as separate c
 | `rules/harassment.json`     | Credential harvesting, crypto scams, severe harassment/threats.                                                           |
 | `rules/hate-speech.json`    | Hate speech and targeted violent hate content.                                                                            |
 | `rules/spam-and-abuse.json` | Promotion/spam, suspicious links/shorteners, prompt injection, low-effort floods.                                         |
+| `rules/self-harm.json`      | Self-harm encouragement and explicit self-harm descriptions.                                                             |
+| `rules/minor-exploitation.json` | Sexual exploitation of minors or child sexual abuse material.                                                       |
+| `rules/violent-extremism.json` | Bomb-making instructions and violent extremism / terrorist content.                                                    |
+| `rules/illicit-goods.json`  | Illegal drugs, firearms, stolen data, and counterfeit goods.                                                              |
 
 ### Rule format
 
