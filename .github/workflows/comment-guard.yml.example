@@ -43,8 +43,8 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Run GitHub Comment Guard
-        uses: ./
+        uses: SqueakyZee/Github-Comment-Guard@main
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }} # For most users, do not edit this or add any token. 
           action: ${{ inputs.action || 'comment' }}
           severity: ${{ inputs.severity || 'medium' }}
