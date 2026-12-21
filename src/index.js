@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { Worker } = require('worker_threads');
-const { SEVERITY_ORDER, MAX_REPORTED_HITS, analyzeComment, extractSnippet, scanText } = require('./scanner');
+const { SEVERITY_ORDER, analyzeComment, extractSnippet, scanText } = require('./scanner');
 const { analyzeContext } = require('./context');
 const { calculateScore } = require('./scoring');
 
@@ -15,6 +15,8 @@ const MIN_SCAN_TIMEOUT_MS = 100;
 const MAX_SCAN_TIMEOUT_MS = 30000;
 const MAX_COMMENTS_DEFAULT = 100;
 const MIN_SCORE = { low: 1, medium: 3, high: 6 };
+const MAX_REPORTED_HITS_DEFAULT = 20;
+const PROXIMITY_WINDOW_DEFAULT = 150;
 
 const LINK_RE = /https?:\/\/[^\s<>"'`)\]>,!?;]+/gi;
 const WORD_RE = /\b[A-Za-z]{4,}\b/g;
@@ -236,9 +238,9 @@ function spamSignals(content) {
   return signals;
 }
 
-function analyzeCommentFull(content, rules) {
+function analyzeCommentFull(content, rules, maxReportedHits = 20, proximityWindow = 150) {
   const text = String(content || '');
-  const result = analyzeComment(text, rules);
+  const result = analyzeComment(text, rules, maxReportedHits);
 
   for (const signal of spamSignals(text)) {
     result.hits.push({
@@ -250,9 +252,9 @@ function analyzeCommentFull(content, rules) {
       snippet: ''
     });
   }
-  if (result.hits.length > MAX_REPORTED_HITS) result.hits.splice(MAX_REPORTED_HITS);
+  if (result.hits.length > maxReportedHits) result.hits.splice(maxReportedHits);
 
-  const context = analyzeContext(text, result.hits);
+  const context = analyzeContext(text, result.hits, proximityWindow);
   const scored = calculateScore(result.hits, context);
   return {
     hits: result.hits,
@@ -286,7 +288,7 @@ function parseScanTimeout(value) {
 // it exceeds the time limit. A scan that cannot finish in time is treated as hostile
 // input (a crafted comment can make a badly written regex backtrack forever), so it
 // is reported as high severity instead of being silently skipped.
-function analyzeCommentWithTimeout(content, rules, timeoutMs = DEFAULT_SCAN_TIMEOUT_MS) {
+async function analyzeCommentWithTimeout(content, rules, timeoutMs = DEFAULT_SCAN_TIMEOUT_MS, maxReportedHits = 20, proximityWindow = 150) {
   const workerRules = rules.map((rule) => ({
     id: rule.id,
     description: rule.description,
@@ -296,7 +298,7 @@ function analyzeCommentWithTimeout(content, rules, timeoutMs = DEFAULT_SCAN_TIME
 
   return new Promise((resolve, reject) => {
     const worker = new Worker(path.join(__dirname, 'scan-worker.js'), {
-      workerData: { text: String(content || ''), rules: workerRules }
+      workerData: { text: String(content || ''), rules: workerRules, maxReportedHits, proximityWindow }
     });
     worker.unref(); // a stuck worker must never keep the process alive
 
@@ -557,6 +559,19 @@ function parsePositiveInt(value, fallback, min, max) {
   return n;
 }
 
+const DEFAULT_COMMENT_AGE_HOURS = 24 * 30;
+
+function isCommentWithinAge(comment, maxAgeHours) {
+  if (!maxAgeHours || maxAgeHours <= 0) return true;
+  const createdAtStr = comment.created_at;
+  if (!createdAtStr) return true;
+  const createdAt = new Date(createdAtStr);
+  if (isNaN(createdAt.getTime())) return true;
+  const ageMs = Date.now() - createdAt.getTime();
+  const maxAgeMs = maxAgeHours * 60 * 60 * 1000;
+  return ageMs <= maxAgeMs;
+}
+
 // env, fetchImpl and log default to the real process values; tests pass their own
 // so that nothing global has to be changed.
 async function main({
@@ -593,8 +608,12 @@ async function main({
   }
 
   const trusted = parseAssociations(getInput('trusted-associations', env) || repoConfig.settings['trusted-associations']);
+  const disabledRules = (getInput('disable-rules', env) || repoConfig.settings['disable-rules'] || '').toLowerCase().split(',').map((s) => s.trim()).filter((s) => s.length > 0);
   const scanTimeoutMs = parseScanTimeout(getInput('scan-timeout-ms', env) || repoConfig.settings['scan-timeout-ms']);
   const maxComments = parsePositiveInt(getInput('max-comments', env) || repoConfig.settings['max-comments'], MAX_COMMENTS_DEFAULT, 1, 1000);
+  const maxReportedHits = parsePositiveInt(getInput('max-reported-hits', env) || repoConfig.settings['max-reported-hits'], MAX_REPORTED_HITS_DEFAULT, 1, 1000);
+  const proximityWindow = parsePositiveInt(getInput('proximity-window', env) || repoConfig.settings['proximity-window'], PROXIMITY_WINDOW_DEFAULT, 1, 1000);
+  const commentAgeHours = parsePositiveInt(getInput('comment-age-hours', env) || repoConfig.settings['comment-age-hours'], DEFAULT_COMMENT_AGE_HOURS, 1, 8760);
   const ownerFilter = (getInput('owner', env) || trimStr(repoConfig.settings.owner)).toLowerCase();
   const dryRun = String(getInput('dry-run', env) || '').toLowerCase() === 'true';
   const customTemplate = getInput('comment-template', env) || trimStr(repoConfig.settings['comment-template']);
@@ -604,7 +623,8 @@ async function main({
     ...decodeBase64Rules(getInput('rules-base64', env)),
     ...repoConfig.rules
   ];
-  const rules = compileRules(customRules, rulesDir);
+  let rules = compileRules(customRules, rulesDir);
+  rules = rules.filter((rule) => !disabledRules.includes(rule.id));
 
   if (action !== 'flag' && !token) {
     throw new Error(`Set the token input to a GitHub token when action is "${action}".`);
@@ -660,8 +680,9 @@ async function main({
 
   log(`[comment-guard] v${VERSION} · repo=${repo} · action=${action} · min-severity=${severity} · rules=${rules.length}\n`);
 
-  for (const comment of comments) {
+for (const comment of comments) {
     if (!comment) continue;
+    if (!isCommentWithinAge(comment, commentAgeHours)) continue;
     const author = comment.user && comment.user.login ? String(comment.user.login) : 'unknown';
     if (selfLogin && author.toLowerCase() === selfLogin) continue;
     if (isTrustedAuthor(comment, trusted)) {
@@ -675,7 +696,7 @@ async function main({
     if (typeof comment.body !== 'string') continue;
 
     scanned += 1;
-    const result = await analyzeCommentWithTimeout(comment.body, rules, scanTimeoutMs);
+    const result = await analyzeCommentWithTimeout(comment.body, rules, scanTimeoutMs, maxReportedHits, proximityWindow);
     if (result.timedOut) {
       log(`::warning title=Comment Guard::scan of comment ${comment.id || '?'} exceeded ${scanTimeoutMs} ms; treated as hostile\n`);
     }

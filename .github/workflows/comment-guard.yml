@@ -33,6 +33,26 @@ on:
         required: false
         default: "OWNER, MEMBER, COLLABORATOR"
         type: string
+      max-reported-hits:
+        description: "Maximum number of rule hits reported per comment (1-1000)"
+        required: false
+        default: "20"
+        type: integer
+      proximity-window:
+        description: "Character proximity window for context analysis (near-hit warnings/instructions)"
+        required: false
+        default: "150"
+        type: integer
+      comment-age-hours:
+        description: "Maximum age of comments to scan in sweep mode (hours). Default 720 (30 days)."
+        required: false
+        default: "720"
+        type: integer
+      disable-rules:
+        description: "Comma-separated list of rule IDs to disable (e.g. 'obvious-promotion-spam,link-spam')"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -54,4 +74,8 @@ jobs:
           action: ${{ inputs.action || '' }}
           severity: ${{ inputs.severity || '' }}
           trusted-associations: ${{ inputs.TRUSTED_ASSOCIATIONS || 'OWNER, MEMBER, COLLABORATOR' }}
+          max-reported-hits: ${{ inputs.max-reported-hits || '20' }}
+          proximity-window: ${{ inputs.proximity-window || '150' }}
+          comment-age-hours: ${{ inputs.comment-age-hours || '720' }}
+          disable-rules: ${{ inputs.disable-rules || '' }}
           dry-run: false

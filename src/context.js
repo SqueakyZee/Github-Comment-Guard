@@ -53,7 +53,7 @@ const DISCUSSION_INDICATORS = [
   /\bloader\b/i
 ];
 
-const PROXIMITY_WINDOW = 150; // characters
+let PROXIMITY_WINDOW = 150; // characters, configurable via main() input
 
 function findMatches(text, patterns) {
   const matches = [];
@@ -71,7 +71,7 @@ function findMatches(text, patterns) {
   return matches;
 }
 
-function analyzeContext(content, hits) {
+function analyzeContext(content, hits, proximityWindow = 150) {
   const text = String(content || '');
   const warnings = findMatches(text, WARNING_PATTERNS);
   const instructions = findMatches(text, EXECUTION_PATTERNS);
@@ -98,12 +98,12 @@ function analyzeContext(content, hits) {
     if (typeof hit.index !== 'number' || hit.index < 0) continue;
 
     const nearWarning = warnings.some(w =>
-      Math.abs(w.index - hit.index) < PROXIMITY_WINDOW ||
-      Math.abs((w.index + w.length) - (hit.index + hit.length)) < PROXIMITY_WINDOW
+      Math.abs(w.index - hit.index) < proximityWindow ||
+      Math.abs((w.index + w.length) - (hit.index + hit.length)) < proximityWindow
     );
     const nearInstruction = instructions.some(i =>
-      Math.abs(i.index - hit.index) < PROXIMITY_WINDOW ||
-      Math.abs((i.index + i.length) - (hit.index + hit.length)) < PROXIMITY_WINDOW
+      Math.abs(i.index - hit.index) < proximityWindow ||
+      Math.abs((i.index + i.length) - (hit.index + hit.length)) < proximityWindow
     );
 
     if (nearWarning) {

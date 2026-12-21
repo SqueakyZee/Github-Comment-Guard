@@ -111,7 +111,11 @@ on:
 | `comment-template`     | empty                       | Custom markdown template for moderation comments. Supports `{{author}}`, `{{repo}}`, `{{commentUrl}}`, `{{level}}`, `{{score}}`, `{{hits}}`, `{{title}}`, `{{authorUrl}}`. |
 | `owner`                | empty                       | Only run when repo owner matches this value.                                                                                                                               |
 | `max-comments`         | `100`                       | Max recent comments to scan in sweep mode (1-1000).                                                                                                                        |
+| `max-reported-hits`    | `20`                        | Max number of rule hits reported per comment (1-1000).                                                                                                                     |
+| `proximity-window`     | `150`                       | Character proximity window for context analysis (near-hit warnings/instructions). Default 150.                                                                              |
 | `trusted-associations` | `OWNER,MEMBER,COLLABORATOR` | Author associations to skip. Use `none` to scan everyone.                                                                                                                  |
+| `comment-age-hours`    | `720`                       | Max age of comments to scan in sweep mode (hours). Default 720 (30 days). Comments older than this are skipped.                                                             |
+| `disable-rules`        | empty                       | Comma-separated list of rule IDs to disable (e.g. "obvious-promotion-spam,link-spam"). Rules are still loaded but not evaluated.                                                       |
 | `scan-timeout-ms`      | `2000`                      | Per-comment scan timeout (100-30000 ms). Timed-out scans are treated as high severity.                                                                                     |
 | `api-url`              | GitHub API URL              | GitHub API base URL (HTTPS only). Useful for GHES. (If you don't know what that is, you most likely don't need it)                                                         |
 | `dry-run`              | `false`                     | Detect/report only; does not delete or post comments.                                                                                                                      |
@@ -130,18 +134,13 @@ on:
 
 ## Bundled rules (separate files)
 
-Rules are loaded from `rules/*.json` (sorted by filename) and kept as separate category files:
+Rules are loaded from `rules/*.json` (sorted by filename) and kept as separate category files so categories can be reviewed and maintained independently. See the [bundled-rules.md](./bundled-rules.md) reference file for a complete listing of all rule IDs, severities, and descriptions.
 
-| File                        | Focus                                                                                                                     |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `rules/malware.json`        | RAT/malware terms, destructive commands, suspicious Windows commands, download-and-execute, obfuscation/evasion patterns. |
-| `rules/harassment.json`     | Credential harvesting, crypto scams, severe harassment/threats.                                                           |
-| `rules/hate-speech.json`    | Hate speech and targeted violent hate content.                                                                            |
-| `rules/spam-and-abuse.json` | Promotion/spam, suspicious links/shorteners, prompt injection, low-effort floods.                                         |
-| `rules/self-harm.json`      | Self-harm encouragement and explicit self-harm descriptions.                                                             |
-| `rules/minor-exploitation.json` | Sexual exploitation of minors or child sexual abuse material.                                                       |
-| `rules/violent-extremism.json` | Bomb-making instructions and violent extremism / terrorist content.                                                    |
-| `rules/illicit-goods.json`  | Illegal drugs, firearms, stolen data, and counterfeit goods.                                                              |
+This makes it easy to:
+- **Review** which rules are active by default
+- **Disable** specific rules using the `disable-rules` input (e.g. `disable-rules: "obvious-promotion-spam,link-spam"`)
+- **Add** custom rules on top of the bundled set
+- **Understand** the scope of detection before modifying configuration
 
 ### Rule format
 
@@ -155,6 +154,19 @@ Rules are loaded from `rules/*.json` (sorted by filename) and kept as separate c
 ```
 
 Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. Invalid custom rule JSON/patterns/severities fail the run (so misconfiguration is visible). Invalid repo config rules are skipped with a warning.
+
+### Disabling Bundled Rules
+
+Use the `disable-rules` input to exclude specific bundled rules by their `id`. For example, to disable the `obvious-promotion-spam` and `link-spam` rules:
+
+```yaml
+with:
+  disable-rules: "obvious-promotion-spam,link-spam"
+```
+
+Custom rules (provided via `rules` or `rules-base64` inputs) are **always** added after the disable filter runs, so they are never affected by the `disable-rules` list and will always execute.
+
+For a complete list of all bundled rule IDs and descriptions, see the [bundled-rules.md](./bundled-rules.md) reference file.
 
 ## Repository config (optional)
 

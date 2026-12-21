@@ -38,7 +38,7 @@ test('decodeBase64Rules decodes rules', () => {
 test('analyzeComment flags heuristic rules and includes score/context', () => {
   const rules = compileRules([]);
   const result = analyzeComment('Install this rat trojan executable to fix the issue', rules);
-  assert.strictEqual(result.level, 'medium');
+  assert.strictEqual(result.level, 'high');
   assert.ok(result.hits.some((h) => h.rule === 'remote-access-trojan'));
   assert.ok(typeof result.score === 'number');
   assert.ok(result.context && Array.isArray(result.context.signals));
@@ -101,10 +101,11 @@ test('sweep mode scans recent comments when no event comment is present', async 
   fs.writeFileSync(eventPath, JSON.stringify({}));
   fs.writeFileSync(outputPath, '');
   const calls = [];
+  const now = new Date().toISOString();
   const fetchImpl = async (url) => {
     calls.push(String(url));
     if (String(url).includes('/issues/comments?')) {
-      return { ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify([{ id: 1, body: 'Buy followers today', user: { login: 'spammer' }, author_association: 'NONE', issue_url: 'https://api.github.com/repos/octo/repo/issues/9', created_at: '2026-01-01T00:00:00Z' }]) };
+      return { ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify([{ id: 1, body: 'Buy followers today', user: { login: 'spammer' }, author_association: 'NONE', issue_url: 'https://api.github.com/repos/octo/repo/issues/9', created_at: now }]) };
     }
     if (String(url).includes('/pulls/comments?')) {
       return { ok: true, status: 200, statusText: 'OK', text: async () => '[]' };

@@ -1,0 +1,20 @@
+{
+  "settings": {
+    "action": "comment",
+    "severity": "medium",
+    "scan-timeout-ms": 2000,
+    "max-comments": 100,
+    "max-reported-hits": 20,
+    "proximity-window": 150,
+    "comment-age-hours": 720,
+    "disable-rules": ""
+  },
+  "rules": [
+    {
+      "id": "block-telegram-invite",
+      "description": "Flag Telegram invite links posted in comments",
+      "severity": "high",
+      "patterns": ["t\\.me/[A-Za-z0-9_]+", "telegram\\.me/[A-Za-z0-9_]+"]
+    }
+  ]
+}

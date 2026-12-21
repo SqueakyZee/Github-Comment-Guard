@@ -1,0 +1,140 @@
+# Bundled Rules Reference
+
+This file lists all bundled rules included with GitHub Comment Guard, organized by category file. Each rule has a unique `id`, `severity` level, and `description`.
+
+Rules are loaded from `rules/*.json` files (sorted by filename) and kept as separate category files so they can be reviewed and maintained independently.
+
+---
+
+## Rules by Category File
+
+### `rules/malware.json` — 8 rules (severity: high/medium)
+
+| ID | Severity | Description |
+|----|----------|-------------|
+| `remote-access-trojan` | high | RAT/malware terms, RAT, botnet references |
+| `malicious-command` | high | Destructive shell commands that have no place in a comment |
+| `malware-distribution` | low | Malware distribution and cracking tools |
+| `suspicious-windows-commands` | medium | Windows download, persistence and execution techniques commonly used in malware |
+| `download-and-execute` | medium | Pipes downloaded or decoded content into a shell or evaluator (also a common legitimate install pattern) |
+| `obfuscated-execution` | high | PowerShell execution built from disguised strings (format operator, split keywords, indexed environment variables) |
+| `string-building-near-execution` | medium | Execution cmdlet next to string-assembly or decoding operators |
+| `string-obfuscation-primitives` | medium | Format operator filled with literal strings, or long chains of tiny concatenated strings |
+
+---
+
+### `rules/spam-and-abuse.json` — 6 rules (severity: low/medium)
+
+| ID | Severity | Description |
+|----|----------|-------------|
+| `obvious-promotion-spam` | medium | Unsolicited sales of followers or engagement |
+| `link-spam` | medium | Spam links and SEO manipulation |
+| `suspicious-link` | medium | Known malicious or suspicious link shorteners and hosts |
+| `prompt-injection` | medium | Prompt injection attempts against AI assistants |
+| `gibberish-flood` | low | Low-effort gibberish or repetitive character spam |
+| `all-caps-shouting` | low | Excessive shouting in all caps |
+
+---
+
+### `rules/harassment.json` — 3 rules (severity: high)
+
+| ID | Severity | Description |
+|----|----------|-------------|
+| `credential-harvesting` | high | Phishing, credential theft, or fake login pages |
+|crypto-scam | high | Cryptocurrency scams and drainer links |
+|severe-harassment | high | Severe harassment, threats, or doxxing |
+
+---
+
+### `rules/hate-speech.json` — 3 rules (severity: high/medium)
+
+| ID | Severity | Description |
+|----|----------|-------------|
+|`hate-speech` | high | Hate speech and targeted violent hate content |
+|`extreme-hate-speech` | high | Unambiguous slurs and derogatory hate speech |
+|`polysemous-slurs-medium` | medium | Polysemous or potentially ambiguous terms monitored at medium severity |
+
+---
+
+### `rules/illicit-goods.json` — 2 rules (severity: high)
+
+| ID | Severity | Description |
+|----|----------|-------------|
+|`illicit-goods-drugs` | high | Sale or distribution of illegal drugs, prescription medications without prescription, or controlled substances |
+|`illicit-goods-weapons` | high | Sale or distribution of firearms, explosives, counterfeit goods, or stolen data |
+
+---
+
+### `rules/self-harm.json` — 2 rules (severity: high)
+
+| ID | Severity | Description |
+|----|----------|-------------|
+|`self-harm-encouragement` | high | Encouragement of, or incitement to, suicide or self-harm |
+|`self-harm-explicit` | high | Explicit description of self-harm methods |
+
+---
+
+### `rules/minor-exploitation.json` — 1 rule (severity: high)
+
+| ID | Severity | Description |
+|----|----------|-------------|
+|`minor-exploitation` | high | Sexual exploitation of minors or child sexual abuse material |
+
+---
+
+### `rules/violent-extremism.json` — 1 rule (severity: high)
+
+| ID | Severity | Description |
+|----|----------|-------------|
+|`bomb-making` | high | Bomb-making instructions and explosive materials |
+
+---
+
+## How to Disable Rules
+
+To disable specific bundled rules, use the `disable-rules` input:
+
+```yaml
+# Example: Disable promotion-spam and link-spam rules, keep everything else
+disable-rules: "obvious-promotion-spam,link-spam"
+```
+
+Or via the GitHub Action inputs:
+
+```yaml
+with:
+  disable-rules: "obvious-promotion-spam,link-spam"
+```
+
+**How it works:**
+1. All bundled rules are loaded
+2. Rules whose `id` appears in the `disable-rules` list are **removed** from the active rule set
+3. Any custom rules (via `rules` or `rules-base64` inputs) are **added after** the filter, so they always run
+4. Rule filtering is by **exact ID match** — if a custom rule shares an ID with a bundled rule, the bundled rule is removed and the custom rule takes its place
+
+---
+
+## Adding Custom Rules
+
+Custom rules can be provided as:
+
+1. **JSON array**: `rules: [{id: "my-rule", severity: "high", patterns: ["mypattern"]}]`
+2. **JSON wrapper**: `rules: {rules: [{...}]}`
+3. **Base64-encoded**: `rules-base64: <base64-encoded JSON>`
+
+Custom rules are **always** added after bundled rules are filtered, so they take precedence and cannot be disabled by the `disable-rules` list.
+
+---
+
+## Rule Format
+
+```json
+{
+  "id": "rule-id",
+  "description": "What this rule matches",
+  "severity": "medium",  // "low", "medium", or "high"
+  "patterns": ["regex-one", "regex-two"]
+}
+```
+
+Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. Invalid custom rule JSON/patterns/severities fail the run (so misconfiguration is visible).

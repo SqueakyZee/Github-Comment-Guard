@@ -3,7 +3,6 @@
 const { normalizeText } = require('./normalize');
 
 const SEVERITY_ORDER = { low: 0, medium: 1, high: 2 };
-const MAX_REPORTED_HITS = 20;
 const SNIPPET_CONTEXT = 50;
 const SNIPPET_MAX = 100;
 
@@ -17,7 +16,7 @@ function extractSnippet(content, index, length) {
 }
 
 // Runs every rule against one piece of text.
-function scanText(content, rules) {
+function scanText(content, rules, maxReportedHits = 20) {
   const text = String(content || '');
   const hits = [];
 
@@ -35,13 +34,13 @@ function scanText(content, rules) {
             length: match[0].length,
             snippet: extractSnippet(text, match.index, match[0].length)
           });
-          if (hits.length >= MAX_REPORTED_HITS) break;
+          if (hits.length >= maxReportedHits) break;
         }
         if (pattern.lastIndex === match.index) pattern.lastIndex += 1;
       }
-      if (hits.length >= MAX_REPORTED_HITS) break;
+      if (hits.length >= maxReportedHits) break;
     }
-    if (hits.length >= MAX_REPORTED_HITS) break;
+    if (hits.length >= maxReportedHits) break;
   }
 
   const level = hits.reduce(
@@ -54,13 +53,13 @@ function scanText(content, rules) {
 // Scans the comment as written and again after undoing common string obfuscation.
 // A match that only appears after normalizing means someone disguised it on purpose,
 // so it is reported as high severity regardless of the rule that matched.
-function analyzeComment(content, rules) {
+function analyzeComment(content, rules, maxReportedHits = 20) {
   const raw = String(content || '');
-  const result = scanText(raw, rules);
+  const result = scanText(raw, rules, maxReportedHits);
 
   const normalized = normalizeText(raw);
   if (normalized !== raw) {
-    const deobfuscated = scanText(normalized, rules);
+    const deobfuscated = scanText(normalized, rules, maxReportedHits);
     const seen = new Set(result.hits.map((hit) => `${hit.rule}\u0000${hit.index}\u0000${hit.length}`));
     const revealed = deobfuscated.hits.filter((hit) => !seen.has(`${hit.rule}\u0000${hit.index}\u0000${hit.length}`));
     if (revealed.length > 0) {
@@ -73,7 +72,7 @@ function analyzeComment(content, rules) {
         length: 0,
         snippet: ''
       });
-      result.hits.splice(MAX_REPORTED_HITS);
+      result.hits.splice(maxReportedHits);
       result.level = 'high';
       return result;
     }
@@ -81,4 +80,4 @@ function analyzeComment(content, rules) {
   return result;
 }
 
-module.exports = { SEVERITY_ORDER, MAX_REPORTED_HITS, extractSnippet, scanText, analyzeComment };
+module.exports = { SEVERITY_ORDER, extractSnippet, scanText, analyzeComment };
