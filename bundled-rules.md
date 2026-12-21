@@ -41,8 +41,8 @@ Rules are loaded from `rules/*.json` files (sorted by filename) and kept as sepa
 | ID | Severity | Description |
 |----|----------|-------------|
 | `credential-harvesting` | high | Phishing, credential theft, or fake login pages |
-|crypto-scam | high | Cryptocurrency scams and drainer links |
-|severe-harassment | high | Severe harassment, threats, or doxxing |
+| `crypto-scam` | high | Cryptocurrency scams and drainer links |
+| `severe-harassment` | high | Severe harassment, threats, or doxxing |
 
 ---
 
@@ -50,9 +50,9 @@ Rules are loaded from `rules/*.json` files (sorted by filename) and kept as sepa
 
 | ID | Severity | Description |
 |----|----------|-------------|
-|`hate-speech` | high | Hate speech and targeted violent hate content |
-|`extreme-hate-speech` | high | Unambiguous slurs and derogatory hate speech |
-|`polysemous-slurs-medium` | medium | Polysemous or potentially ambiguous terms monitored at medium severity |
+| `hate-speech` | high | Hate speech and targeted violent hate content |
+| `extreme-hate-speech` | high | Unambiguous slurs and derogatory hate speech |
+| `polysemous-slurs-medium` | medium | Polysemous or potentially ambiguous terms monitored at medium severity |
 
 ---
 
@@ -60,17 +60,8 @@ Rules are loaded from `rules/*.json` files (sorted by filename) and kept as sepa
 
 | ID | Severity | Description |
 |----|----------|-------------|
-|`illicit-goods-drugs` | high | Sale or distribution of illegal drugs, prescription medications without prescription, or controlled substances |
-|`illicit-goods-weapons` | high | Sale or distribution of firearms, explosives, counterfeit goods, or stolen data |
-
----
-
-### `rules/self-harm.json` — 2 rules (severity: high)
-
-| ID | Severity | Description |
-|----|----------|-------------|
-|`self-harm-encouragement` | high | Encouragement of, or incitement to, suicide or self-harm |
-|`self-harm-explicit` | high | Explicit description of self-harm methods |
+| `illicit-goods-drugs` | high | Sale or distribution of illegal drugs, prescription medications without prescription, or controlled substances |
+| `illicit-goods-weapons` | high | Sale or distribution of firearms, explosives, counterfeit goods, or stolen data |
 
 ---
 
@@ -78,7 +69,16 @@ Rules are loaded from `rules/*.json` files (sorted by filename) and kept as sepa
 
 | ID | Severity | Description |
 |----|----------|-------------|
-|`minor-exploitation` | high | Sexual exploitation of minors or child sexual abuse material |
+| `minor-exploitation` | high | Sexual exploitation of minors or child sexual abuse material |
+
+---
+
+### `rules/self-harm.json` — 2 rules (severity: high)
+
+| ID | Severity | Description |
+|----|----------|-------------|
+| `self-harm-encouragement` | high | Encouragement of, or incitement to, suicide or self-harm |
+| `self-harm-explicit` | high | Explicit description of self-harm methods |
 
 ---
 

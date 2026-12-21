@@ -31,9 +31,19 @@ This project does not condone, endorse, encourage, or promote the language or be
 
 ---
 
-## Quick start (safe, no write permission, flag only)
+## Setup in another repository (quick start)
 
-Create (or copy) a file named comment-guard.yml and place it into your own repository at `.github/workflows/comment-guard.yml`:
+1. In the repository you want to protect, create a workflow file at `.github/workflows/comment-guard.yml`.
+2. Copy one of the examples below into that file.
+3. Commit it to your default branch.
+4. Open the **Actions** tab and confirm the workflow runs when a comment is created/edited (or when you run it manually).
+
+> **Requirements / notes**
+> - This is a **Docker-based GitHub Action**, so it runs on **Linux runners only** (e.g. `ubuntu-latest`).
+> - Start with `action: flag` to confirm matches before enabling `comment` or `delete`.
+> - No personal access token is needed. Use `${{ secrets.GITHUB_TOKEN }}` (GitHub provides it automatically).
+
+### Safe mode (recommended first): flag only, no write permissions
 
 ```yaml
 name: Comment Guard
@@ -52,19 +62,28 @@ jobs:
     runs-on: ubuntu-latest # Docker actions run on Linux runners only
     timeout-minutes: 2
     steps:
-      - uses: SqueakyZee/Github-Comment-Guard@main
+      - name: Scan comments
+        uses: SqueakyZee/Github-Comment-Guard@main
         with:
           action: flag
           severity: medium
 ```
 
-Recommended to start in `flag` only mode. Review Action notices and ensure they are acting as desired before enabling deletion or auto-comments
+Review the Action logs/notices to make sure the matches look right before enabling auto-comments or deletion.
 
-## Comment / delete mode
+## Comment / delete mode (moderation enabled)
 
-To post moderation comments or delete comments, grant write permissions and pass a token (GitHub creates one during workflow, manual addition not needed):
+To post moderation comments or delete comments, grant write permissions and pass the workflow token:
 
 ```yaml
+name: Comment Guard
+
+on:
+  issue_comment:
+    types: [created, edited]
+  pull_request_review_comment:
+    types: [created, edited]
+
 permissions:
   contents: read
   issues: write
@@ -75,29 +94,53 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - uses: SqueakyZee/Github-Comment-Guard@main
+      - name: Moderate comments
+        uses: SqueakyZee/Github-Comment-Guard@main
         with:
-          token: ${{ secrets.GITHUB_TOKEN }} # Note: NEVER provide a github token here, this is a token created by github while running, no interaction/adjustment by user needed
+          token: ${{ secrets.GITHUB_TOKEN }} # GitHub-provided token (do not paste a personal token here)
           action: comment # or delete or flag
           severity: medium
+          dry-run: false
 ```
 
 Notes:
 
 - Deleting comments is permanent.
-- `delete` falls back to posting a moderation comment if deletion fails (for example, insufficient permission on some PR review contexts).
-- On fork pull requests, GitHub may provide a read-only token; `flag` still works.
+- `delete` falls back to posting a moderation comment if deletion fails (for example, insufficient permission in some PR review contexts).
+- On fork pull requests, GitHub may provide a read-only token; `flag` still works, but `comment`/`delete` may be limited.
 
-## Sweep mode (scheduled / manual)
+## Sweep mode (scheduled / manual scan of recent comments)
 
-When no comment payload is present (for `schedule` or `workflow_dispatch`), the action scans recent issue/PR comments (up to `max-comments`).
+When no comment payload is present (for `schedule` or `workflow_dispatch`), the action scans recent issue/PR comments (up to `max-comments`, limited by `comment-age-hours`).
 
 ```yaml
+name: Comment Guard (Sweep)
+
 on:
   schedule:
     - cron: "0 */6 * * *"
   workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Sweep recent comments
+        uses: SqueakyZee/Github-Comment-Guard@main
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          action: comment
+          severity: medium
+          max-comments: 100
 ```
+
+This mode is useful for catching comments that existed before the workflow was added, or for periodic cleanup.
 
 ## Inputs
 
@@ -168,15 +211,48 @@ Custom rules (provided via `rules` or `rules-base64` inputs) are **always** adde
 
 For a complete list of all bundled rule IDs and descriptions, see the [bundled-rules.md](./bundled-rules.md) reference file.
 
-## Repository config (optional)
+## Repository config (optional, `.github/comment-guard.json`)
 
-The workflow file (`.github/workflows/comment-guard.yml`) controls when GitHub runs the guard and what inputs it passes to the action. The optional `.github/comment-guard.json` is read by the action to configure repository-specific settings and extra rules. They work together: the JSON file does not start the workflow, and the workflow can run without a JSON config.
+The workflow file (`.github/workflows/comment-guard.yml`) controls **when** GitHub runs the guard and what inputs it passes.  
+The optional config file (`.github/comment-guard.json`) controls **repository defaults and extra rules** read by the action at runtime.
 
-This repository includes a working [`.github/comment-guard.json` example](./.github/comment-guard.json). To customize another repository, create the same path there and edit it. Use `settings` for repository defaults such as the action, severity threshold, and sweep limits; add `rules` for patterns specific to that repository. You do not need to copy the action's bundled rules: custom rules are added to them.
+They work together:
+- The JSON file does **not** trigger the workflow by itself.
+- The workflow can run without a JSON file.
+- Non-empty workflow inputs override JSON `settings`.
 
-Non-empty action inputs supplied by the workflow (yml files) take precedence over the corresponding JSON settings. In the workflow in this repository, manual `workflow_dispatch` choices take precedence, while automatic runs leave `action` and `severity` empty so the JSON settings are used; if those settings are absent, they default to `comment` and `medium`.
+### Example `.github/comment-guard.json`
 
-The Quick start example explicitly sets `action: flag` and `severity: medium`, so those values override `action` and `severity` in the JSON file. To use the JSON values instead, pass empty values for those workflow inputs.
+```json
+{
+  "settings": {
+    "action": "comment",
+    "severity": "medium",
+    "scan-timeout-ms": 2000,
+    "max-comments": 100,
+    "max-reported-hits": 20,
+    "proximity-window": 150,
+    "comment-age-hours": 720,
+    "disable-rules": ""
+  },
+  "rules": [
+    {
+      "id": "block-telegram-invite",
+      "description": "Flag Telegram invite links posted in comments",
+      "severity": "high",
+      "patterns": ["t\\.me/[A-Za-z0-9_]+", "telegram\\.me/[A-Za-z0-9_]+"]
+    }
+  ]
+}
+```
+
+### Precedence (important)
+
+1. Workflow inputs (non-empty) win.
+2. Otherwise `.github/comment-guard.json` `settings` are used.
+3. Otherwise the action defaults are used.
+
+This repository's example workflow passes `action`/`severity` as empty strings for scheduled/comment-triggered runs so the JSON settings can apply. Manual `workflow_dispatch` inputs (when selected) take precedence.
 
 ## Detection model
 

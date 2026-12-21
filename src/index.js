@@ -7,6 +7,7 @@ const { Worker } = require('worker_threads');
 const { SEVERITY_ORDER, analyzeComment, extractSnippet, scanText } = require('./scanner');
 const { analyzeContext } = require('./context');
 const { calculateScore } = require('./scoring');
+const { linkHosts, spamSignals } = require('./heuristics');
 
 const VERSION = '2.0.0';
 const DEFAULT_TRUSTED_ASSOCIATIONS = 'OWNER,MEMBER,COLLABORATOR';
@@ -14,23 +15,8 @@ const DEFAULT_SCAN_TIMEOUT_MS = 2000;
 const MIN_SCAN_TIMEOUT_MS = 100;
 const MAX_SCAN_TIMEOUT_MS = 30000;
 const MAX_COMMENTS_DEFAULT = 100;
-const MIN_SCORE = { low: 1, medium: 3, high: 6 };
 const MAX_REPORTED_HITS_DEFAULT = 20;
 const PROXIMITY_WINDOW_DEFAULT = 150;
-
-const LINK_RE = /https?:\/\/[^\s<>"'`)\]>,!?;]+/gi;
-const WORD_RE = /\b[A-Za-z]{4,}\b/g;
-const STOPWORDS = new Set([
-  'this', 'that', 'these', 'those', 'with', 'from', 'will', 'into',
-  'about', 'after', 'before', 'while', 'when', 'where', 'which',
-  'should', 'could', 'might', 'would', 'there', 'their', 'them',
-  'your', 'have', 'what', 'then', 'than', 'only', 'used', 'uses',
-  'user', 'file', 'code', 'line', 'link', 'comment', 'issue',
-  'github', 'things', 'little', 'better', 'please', 'hello',
-  'thanks', 'thank', 'working', 'following', 'current', 'really',
-  'looks', 'sound', 'found', 'going', 'knows', 'many', 'some',
-  'each', 'also', 'just', 'here', 'does', 'been', 'were'
-]);
 
 function trimStr(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -195,47 +181,6 @@ function loadRepoConfig(repoPath = process.cwd(), log = () => {}) {
 
 function compileRules(customRules = [], rulesDir) {
   return [...customRules, ...loadBundledRules(rulesDir)];
-}
-
-function linkHosts(content) {
-  const hosts = new Set();
-  for (const match of String(content || '').matchAll(LINK_RE)) {
-    const candidate = match[0].replace(/[).\]}>,!?;:]+$/, '');
-    try {
-      const host = new URL(candidate).hostname.toLowerCase();
-      if (host) hosts.add(host);
-    } catch { /* not a parseable URL */ }
-  }
-  return hosts;
-}
-
-function wordTokens(content) {
-  return (String(content || '').match(WORD_RE) || []).map((w) => w.toLowerCase());
-}
-
-function spamSignals(content) {
-  const signals = [];
-  const words = wordTokens(content);
-  const counts = new Map();
-  for (const word of words) {
-    if (STOPWORDS.has(word)) continue;
-    counts.set(word, (counts.get(word) || 0) + 1);
-  }
-  let repeats = 0;
-  for (const count of counts.values()) {
-    if (count >= 4) repeats += 1;
-  }
-  if (repeats >= 2) signals.push(`repeated non-stopword terms (x${repeats})`);
-
-  const hosts = linkHosts(content);
-  if (hosts.size >= 4) signals.push(`many distinct link hosts (${hosts.size})`);
-
-  const letters = String(content || '').replace(/[^A-Za-z]/g, '');
-  if (letters.length >= 40) {
-    const upper = letters.replace(/[^A-Z]/g, '').length;
-    if (upper / letters.length > 0.7) signals.push('mostly uppercase text');
-  }
-  return signals;
 }
 
 function analyzeCommentFull(content, rules, maxReportedHits = 20, proximityWindow = 150) {
@@ -623,8 +568,10 @@ async function main({
     ...decodeBase64Rules(getInput('rules-base64', env)),
     ...repoConfig.rules
   ];
-  let rules = compileRules(customRules, rulesDir);
-  rules = rules.filter((rule) => !disabledRules.includes(rule.id));
+  const bundledRules = loadBundledRules(rulesDir)
+    .filter((rule) => !disabledRules.includes(rule.id));
+  // Custom/repo-config rules are added after disable filtering so disable-rules only affects bundled rules.
+  const rules = [...customRules, ...bundledRules];
 
   if (action !== 'flag' && !token) {
     throw new Error(`Set the token input to a GitHub token when action is "${action}".`);

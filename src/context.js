@@ -53,8 +53,6 @@ const DISCUSSION_INDICATORS = [
   /\bloader\b/i
 ];
 
-let PROXIMITY_WINDOW = 150; // characters, configurable via main() input
-
 function findMatches(text, patterns) {
   const matches = [];
   for (const re of patterns) {

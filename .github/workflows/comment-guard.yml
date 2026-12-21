@@ -71,9 +71,11 @@ jobs:
         uses: SqueakyZee/Github-Comment-Guard@main
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          # Leave action/severity empty on scheduled/comment runs so .github/comment-guard.json settings apply.
+          # Manual workflow_dispatch inputs (when provided) take precedence.
           action: ${{ inputs.action || '' }}
           severity: ${{ inputs.severity || '' }}
-          trusted-associations: none
+          trusted-associations: ${{ inputs.trusted-associations || 'OWNER,MEMBER,COLLABORATOR' }}
           max-reported-hits: ${{ inputs.max-reported-hits || '20' }}
           proximity-window: ${{ inputs.proximity-window || '150' }}
           comment-age-hours: ${{ inputs.comment-age-hours || '720' }}

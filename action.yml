@@ -38,10 +38,26 @@ inputs:
     description: "Max recent comments to scan when not running on a direct comment event (default 100)"
     required: false
     default: "100"
+  max-reported-hits:
+    description: "Max number of rule hits reported per comment (1-1000)"
+    required: false
+    default: "20"
+  proximity-window:
+    description: "Character proximity window for context analysis near hits (1-1000)"
+    required: false
+    default: "150"
   trusted-associations:
     description: 'Comma-separated author associations never scanned (e.g. OWNER,MEMBER,COLLABORATOR). Use "none" to scan everyone.'
     required: false
     default: "OWNER,MEMBER,COLLABORATOR"
+  comment-age-hours:
+    description: "Max age of comments to scan in sweep mode, in hours (1-8760). Default 720 (30 days)."
+    required: false
+    default: "720"
+  disable-rules:
+    description: "Comma-separated bundled rule IDs to disable (custom rules are never disabled)"
+    required: false
+    default: ""
   scan-timeout-ms:
     description: "Time limit for scanning one comment, in milliseconds (100 to 30000). A timed-out scan is treated as high severity."
     required: false
