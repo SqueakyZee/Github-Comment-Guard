@@ -17,9 +17,21 @@ It combines deterministic rule matching with lightweight context scoring and deo
 - **Evasion detection**: Comments are scanned as-is and again after normalizing common PowerShell string obfuscation tricks (backticks, split strings, format-operator literals). Newly revealed matches are escalated as `evasion-detected`.
 - **Timeout safety**: Each comment scan runs in a worker with a configurable timeout (`scan-timeout-ms`). A timed-out scan is treated as high-severity hostile input.
 - **Flexible actions**: `flag` (log only), `comment` (post a moderation comment), or `delete` (remove the comment; falls back to comment when deletion is not possible).
-- **Safe defaults**: Trusted maintainers (`OWNER`, `MEMBER`, `COLLABORATOR`) are skipped by default; `dry-run` can disable mutating actions.
+- **Safe defaults**: Trusted maintainers (`OWNER`, `MEMBER`, `COLLABORATOR`) are skipped by default; `dry-run` enables `flag` only mode and does not comment or delete.
 
-## Quick start (safe)
+---
+
+## Content Advisory Notice
+
+This repository contains detection rules and test cases addressing potentially offensive, discriminatory, hateful, sensitive, or otherwise harmful language.
+
+Such content is included exclusively for identification, filtering, testing, and prevention purposes.
+
+This project does not condone, endorse, encourage, or promote the language or behavior its rules are designed to detect.
+
+---
+
+## Quick start (safe, no write permission, flag only)
 
 Create `.github/workflows/comment-guard.yml`:
 
@@ -46,7 +58,7 @@ jobs:
           severity: medium
 ```
 
-Start in `flag` mode. Review Action notices before enabling deletion or auto-comments.
+Recommended to start in `flag` only mode. Review Action notices and ensure they are acting as desired before enabling deletion or auto-comments
 
 ## Comment / delete mode
 
@@ -91,9 +103,9 @@ on:
 
 | Input                  | Default                     | Description                                                                                                                                                                |
 | ---------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `token`                | `${{ github.token }}`       | GitHub token. Required for `comment`/`delete` and sweep mode. No user token needed, Github provides automatically                                                          |
+| `token`                | `${{ github.token }}`       | GitHub token. Required for `comment`/`delete` and sweep mode. No user token needed, Github provides automatically during runtime                                                          |
 | `action`               | `flag`                      | `flag`, `comment`, or `delete`.                                                                                                                                            |
-| `severity`             | `medium`                    | Minimum severity to act on: `low`, `medium`, `high`.                                                                                                                       |
+| `severity`             | `medium`                    | Minimum severity to act upon: `low`, `medium`, `high`.                                                                                                                       |
 | `rules`                | empty                       | Optional JSON rules (array or `{ "rules": [...] }`). Added to bundled rules.                                                                                               |
 | `rules-base64`         | empty                       | Optional base64-encoded JSON rules (same formats).                                                                                                                         |
 | `comment-template`     | empty                       | Custom markdown template for moderation comments. Supports `{{author}}`, `{{repo}}`, `{{commentUrl}}`, `{{level}}`, `{{score}}`, `{{hits}}`, `{{title}}`, `{{authorUrl}}`. |
@@ -101,8 +113,8 @@ on:
 | `max-comments`         | `100`                       | Max recent comments to scan in sweep mode (1-1000).                                                                                                                        |
 | `trusted-associations` | `OWNER,MEMBER,COLLABORATOR` | Author associations to skip. Use `none` to scan everyone.                                                                                                                  |
 | `scan-timeout-ms`      | `2000`                      | Per-comment scan timeout (100-30000 ms). Timed-out scans are treated as high severity.                                                                                     |
-| `api-url`              | GitHub API URL              | GitHub API base URL (HTTPS only). Useful for GHES.                                                                                                                         |
-| `dry-run`              | `false`                     | Detect/report only; do not delete or post comments.                                                                                                                        |
+| `api-url`              | GitHub API URL              | GitHub API base URL (HTTPS only). Useful for GHES. (If you don't know what that is, you most likely don't need it)                                                                                                                        |
+| `dry-run`              | `false`                     | Detect/report only; does not delete or post comments.                                                                                                                        |
 
 ## Outputs
 
