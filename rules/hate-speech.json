@@ -18,6 +18,41 @@
         "gassing\\s+(jews|muslims|gays|trans)",
         "death\\s+to\\s+(all\\s+)?(jews|muslims|blacks|whites|gays|trans)"
       ]
+    },
+    {
+      "id": "extreme-hate-speech",
+      "description": "Extreme hate speech and targeted harassment",
+      "severity": "high",
+      "patterns": [
+        "nigger",
+        "faggot",
+        "fag",
+        "slut",
+        "dike",
+        "dyke",
+        "chink",
+        "whore",
+        "pussy",
+        "dipshit",
+        "dumbass",
+        "ching-chong",
+        "ching\\s+chong",
+        "tranny",
+        "darkie",
+        "beaner",
+        "dickgirl",
+        "shemale",
+        "fucktard",
+        "fuckwad",
+        "retard",
+        "jigaboo",
+        "lady-boy",
+        "ladyboy",
+        "lady\\s+boy",
+        "negro",
+        "twat",
+        "cunt"
+      ]
     }
   ]
 }

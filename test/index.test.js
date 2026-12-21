@@ -49,6 +49,9 @@ async function runAction({ env = {}, event, response, fetchImpl } = {}) {
       GITHUB_EVENT_NAME: 'issue_comment',
       GITHUB_EVENT_PATH: eventPath,
       GITHUB_OUTPUT: outputPath,
+      GITHUB_WORKSPACE: dir,
+      INPUT_ACTION: 'flag',
+      INPUT_SEVERITY: 'medium',
       ...env
     },
     fetchImpl: finalFetch,
@@ -234,6 +237,41 @@ test('flag mode reports a match without deleting', async () => {
   assert.strictEqual(outputs.flagged, '1');
   assert.strictEqual(outputs.moderated, '0');
   assert.strictEqual(outputs.action, 'flag');
+});
+
+test('repository config supplies action and severity when inputs are empty', async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-config-'));
+  fs.mkdirSync(path.join(workspace, '.github'), { recursive: true });
+  fs.writeFileSync(path.join(workspace, '.github', 'comment-guard.json'), JSON.stringify({
+    settings: { action: 'delete', severity: 'low' },
+    rules: [{ id: 'medium-rule', severity: 'medium', patterns: ['mediumtrigger'] }]
+  }));
+
+  const { calls, outputs } = await runAction({
+    env: {
+      GITHUB_WORKSPACE: workspace,
+      INPUT_ACTION: '',
+      INPUT_SEVERITY: '',
+      INPUT_TOKEN: 'test-token'
+    },
+    event: commentEvent('mediumtrigger')
+  });
+  assert.strictEqual(outputs.action, 'delete');
+  assert.strictEqual(outputs.severity, 'low');
+  assert.strictEqual(outputs.flagged, '1');
+  assert.strictEqual(calls[0].options.method, 'DELETE');
+
+  const overridden = await runAction({
+    env: {
+      GITHUB_WORKSPACE: workspace,
+      INPUT_ACTION: 'flag',
+      INPUT_SEVERITY: 'high'
+    },
+    event: commentEvent('mediumtrigger')
+  });
+  assert.strictEqual(overridden.outputs.action, 'flag');
+  assert.strictEqual(overridden.outputs.severity, 'high');
+  assert.strictEqual(overridden.outputs.flagged, '0');
 });
 
 test('delete mode removes an issue comment with the supplied token', async () => {

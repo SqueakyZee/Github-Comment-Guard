@@ -577,19 +577,21 @@ async function main({
     throw new Error('This action supports issue_comment, pull_request_review_comment, schedule, and workflow_dispatch events.');
   }
 
-  const actionInput = getInput('action', env) || 'flag';
+  const repoConfig = loadRepoConfig(env.GITHUB_WORKSPACE || process.cwd(), log);
+  const actionInput = getInput('action', env)
+    || trimStr(repoConfig.settings.action)
+    || (eventName ? 'comment' : 'flag');
   const action = normalizeAction(actionInput);
   if (action !== actionInput.toLowerCase()) {
     throw new Error(`Unknown action "${actionInput}". Choose "flag", "comment", or "delete".`);
   }
 
-  const severityInput = getInput('severity', env) || 'medium';
+  const severityInput = getInput('severity', env) || trimStr(repoConfig.settings.severity) || 'medium';
   const severity = normalizeSeverity(severityInput);
   if (severity !== severityInput.toLowerCase()) {
     throw new Error(`Unknown severity "${severityInput}". Choose "low", "medium", or "high".`);
   }
 
-  const repoConfig = loadRepoConfig(env.GITHUB_WORKSPACE || process.cwd(), log);
   const trusted = parseAssociations(getInput('trusted-associations', env) || repoConfig.settings['trusted-associations']);
   const scanTimeoutMs = parseScanTimeout(getInput('scan-timeout-ms', env) || repoConfig.settings['scan-timeout-ms']);
   const maxComments = parsePositiveInt(getInput('max-comments', env) || repoConfig.settings['max-comments'], MAX_COMMENTS_DEFAULT, 1, 1000);

@@ -112,7 +112,7 @@ test('sweep mode scans recent comments when no event comment is present', async 
     return { ok: true, status: 200, statusText: 'OK', text: async () => '[]' };
   };
   await require('../src/index.js').main({
-    env: { GITHUB_REPOSITORY: 'octo/repo', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: outputPath, INPUT_ACTION: 'flag', INPUT_SEVERITY: 'medium' },
+    env: { GITHUB_REPOSITORY: 'octo/repo', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: outputPath, GITHUB_WORKSPACE: dir, INPUT_ACTION: 'flag', INPUT_SEVERITY: 'medium' },
     fetchImpl,
     log: () => {}
   });

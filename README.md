@@ -33,7 +33,7 @@ This project does not condone, endorse, encourage, or promote the language or be
 
 ## Quick start (safe, no write permission, flag only)
 
-Create `.github/workflows/comment-guard.yml`:
+Create (or copy) a file named comment-guard.yml and place it into your own repository at `.github/workflows/comment-guard.yml`:
 
 ```yaml
 name: Comment Guard
@@ -103,9 +103,9 @@ on:
 
 | Input                  | Default                     | Description                                                                                                                                                                |
 | ---------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `token`                | `${{ github.token }}`       | GitHub token. Required for `comment`/`delete` and sweep mode. No user token needed, Github provides automatically during runtime                                                          |
+| `token`                | `${{ github.token }}`       | GitHub token. Required for `comment`/`delete` and sweep mode. No user token needed, Github provides automatically during runtime                                           |
 | `action`               | `flag`                      | `flag`, `comment`, or `delete`.                                                                                                                                            |
-| `severity`             | `medium`                    | Minimum severity to act upon: `low`, `medium`, `high`.                                                                                                                       |
+| `severity`             | `medium`                    | Minimum severity to act upon: `low`, `medium`, `high`.                                                                                                                     |
 | `rules`                | empty                       | Optional JSON rules (array or `{ "rules": [...] }`). Added to bundled rules.                                                                                               |
 | `rules-base64`         | empty                       | Optional base64-encoded JSON rules (same formats).                                                                                                                         |
 | `comment-template`     | empty                       | Custom markdown template for moderation comments. Supports `{{author}}`, `{{repo}}`, `{{commentUrl}}`, `{{level}}`, `{{score}}`, `{{hits}}`, `{{title}}`, `{{authorUrl}}`. |
@@ -113,8 +113,8 @@ on:
 | `max-comments`         | `100`                       | Max recent comments to scan in sweep mode (1-1000).                                                                                                                        |
 | `trusted-associations` | `OWNER,MEMBER,COLLABORATOR` | Author associations to skip. Use `none` to scan everyone.                                                                                                                  |
 | `scan-timeout-ms`      | `2000`                      | Per-comment scan timeout (100-30000 ms). Timed-out scans are treated as high severity.                                                                                     |
-| `api-url`              | GitHub API URL              | GitHub API base URL (HTTPS only). Useful for GHES. (If you don't know what that is, you most likely don't need it)                                                                                                                        |
-| `dry-run`              | `false`                     | Detect/report only; does not delete or post comments.                                                                                                                        |
+| `api-url`              | GitHub API URL              | GitHub API base URL (HTTPS only). Useful for GHES. (If you don't know what that is, you most likely don't need it)                                                         |
+| `dry-run`              | `false`                     | Detect/report only; does not delete or post comments.                                                                                                                      |
 
 ## Outputs
 
@@ -154,28 +154,13 @@ Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. Invalid cust
 
 ## Repository config (optional)
 
-You can add `.github/comment-guard.json`:
+The workflow file (`.github/workflows/comment-guard.yml`) controls when GitHub runs the guard and what inputs it passes to the action. The optional `.github/comment-guard.json` is read by the action to configure repository-specific settings and extra rules. They work together: the JSON file does not start the workflow, and the workflow can run without a JSON config.
 
-```json
-{
-  "settings": {
-    "action": "comment",
-    "severity": "medium",
-    "trusted-associations": "OWNER,MEMBER,COLLABORATOR",
-    "scan-timeout-ms": 2000
-  },
-  "rules": [
-    {
-      "id": "block-telegram-invite",
-      "description": "Unsolicited Telegram recruitment",
-      "severity": "high",
-      "patterns": ["t\\.me/[a-zA-Z0-9_]+", "telegram\\.me/"]
-    }
-  ]
-}
-```
+This repository includes a working [`.github/comment-guard.json` example](./.github/comment-guard.json). To customize another repository, create the same path there and edit it. Use `settings` for repository defaults such as the action, severity threshold, and sweep limits; add `rules` for patterns specific to that repository. You do not need to copy the action's bundled rules: custom rules are added to them.
 
-Action inputs take precedence over repo config settings.
+Non-empty action inputs supplied by the workflow (yml files) take precedence over the corresponding JSON settings. In the workflow in this repository, manual `workflow_dispatch` choices take precedence, while automatic runs leave `action` and `severity` empty so the JSON settings are used; if those settings are absent, they default to `comment` and `medium`.
+
+The Quick start example explicitly sets `action: flag` and `severity: medium`, so those values override `action` and `severity` in the JSON file. To use the JSON values instead, pass empty values for those workflow inputs.
 
 ## Detection model
 

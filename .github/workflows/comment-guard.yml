@@ -1,28 +1,57 @@
-name: Comment Guard
+name: "Comment Guard Moderation"
 
 on:
   issue_comment:
     types: [created, edited]
   pull_request_review_comment:
     types: [created, edited]
-  workflow_dispatch: {}   # lets you run a manual sweep
+  schedule:
+    # Run once every 6 hours as a sweep across recent comments
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action to take on flagged comments (comment, delete, or flag)"
+        required: true
+        default: "comment"
+        type: choice
+        options:
+          - comment
+          - delete
+          - flag
+      severity:
+        description: "Minimum severity level to flag (low, medium, or high)"
+        required: true
+        default: "medium"
+        type: choice
+        options:
+          - low
+          - medium
+          - high
+      trusted-associations:
+        description: "Comma-separated list of trusted associations (e.g., OWNER, MEMBER, COLLABORATOR)"
+        required: false
+        default: "OWNER, MEMBER, COLLABORATOR"
+        type: string
 
 permissions:
   contents: read
-  issues: write          # needed for comment/delete
-  pull-requests: write   # needed for PR comments/delete
+  issues: write
+  pull-requests: write
 
 jobs:
-  guard:
-    runs-on: ubuntu-latest   # Docker actions run on Linux runners only
+  moderate:
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
-      - name: Run Comment Guard
-        uses: ./             # use SqueakyZee/Github-Comment-Guard@main when consuming from another repo
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Run GitHub Comment Guard
+        uses: SqueakyZee/Github-Comment-Guard@main
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          action: flag       # start with: flag (safest) -> comment -> delete
-          severity: medium
-          trusted-associations: none   # IMPORTANT: default skips OWNER/MEMBER/COLLABORATOR (your own comments)
+          action: ${{ inputs.action || '' }}
+          severity: ${{ inputs.severity || '' }}
+          trusted-associations: ${{ inputs.TRUSTED_ASSOCIATIONS || 'OWNER, MEMBER, COLLABORATOR' }}
           dry-run: false
