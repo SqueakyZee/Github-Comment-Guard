@@ -77,7 +77,7 @@ outputs:
   flagged:
     description: "Number of comments flagged at/above the configured threshold"
   moderated:
-    description: "Number of comments moderated (deleted or replied to)"
+    description: "Number of comments moderated (deleted, replied to, or cleaned up after source comment deletion)"
   level:
     description: "Highest severity level found among flagged comments"
   hits:

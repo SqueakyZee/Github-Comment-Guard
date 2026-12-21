@@ -2,9 +2,9 @@ name: "Comment Guard Moderation"
 
 on:
   issue_comment:
-    types: [created, edited]
+    types: [created, edited, deleted]
   pull_request_review_comment:
-    types: [created, edited]
+    types: [created, edited, deleted]
   schedule:
     # Run once every 6 hours as a sweep across recent comments
     - cron: "0 */6 * * *"

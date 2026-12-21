@@ -359,6 +359,20 @@ async function deleteComment(fetchImpl, token, apiUrl, repo, comment, eventName)
   return true;
 }
 
+// Moderation reports are always posted as issue comments, even for PR review comments.
+async function deleteIssueComment(fetchImpl, token, apiUrl, repo, commentId) {
+  if (!/^\d+$/.test(String(commentId || ''))) return false;
+  const response = await apiFetch(fetchImpl, token, apiUrl, `/repos/${repo}/issues/comments/${commentId}`, {
+    method: 'DELETE'
+  });
+  if (response.status === 404) return false;
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`GitHub API ${response.status} deleting moderation comment ${commentId}: ${detail || response.statusText}`);
+  }
+  return true;
+}
+
 function escapeMarkdown(text) {
   return String(text).replace(/([\\`*_[\]{}()#.!|<>])/g, '\\$1');
 }
@@ -434,12 +448,89 @@ async function getAuthenticatedUser(fetchImpl, token, apiUrl) {
   }
 }
 
+async function fetchIssueComments(fetchImpl, token, apiUrl, repo, issueNumber, maxPages = 5) {
+  const comments = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const batch = await fetchPage(
+      fetchImpl,
+      token,
+      apiUrl,
+      repo,
+      `/issues/${issueNumber}/comments`,
+      page,
+      100
+    );
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    comments.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return comments;
+}
+
 async function hasAlreadyModerated(fetchImpl, token, apiUrl, repo, issueNumber, commentId) {
   if (!commentId || !issueNumber) return false;
-  const comments = await apiJson(fetchImpl, token, apiUrl, `/repos/${repo}/issues/${issueNumber}/comments?per_page=100`);
-  if (!Array.isArray(comments)) return false;
+  const comments = await fetchIssueComments(fetchImpl, token, apiUrl, repo, issueNumber);
   const marker = `<!-- comment-guard-ref: ${commentId} -->`;
   return comments.some((c) => c && typeof c.body === 'string' && c.body.includes(marker));
+}
+
+// When a flagged comment is deleted, remove moderation reports that reference it.
+// The marker alone is not trusted: the report must also be authored by the bot identity.
+async function cleanupModerationReplyForDeletedComment({
+  fetchImpl,
+  token,
+  apiUrl,
+  repo,
+  event,
+  selfLogin,
+  log = () => {}
+}) {
+  if (!token) {
+    log('[comment-guard] no token available; cannot clean up a moderation report for the deleted comment.\n');
+    return 0;
+  }
+  const deletedComment = event && event.comment;
+  if (!deletedComment || !/^\d+$/.test(String(deletedComment.id || ''))) {
+    log('[comment-guard] deleted comment payload has no usable comment id; nothing to clean up.\n');
+    return 0;
+  }
+  const issueNumber = issueNumberFromComment(deletedComment, event);
+  if (!issueNumber) {
+    log('[comment-guard] cannot resolve issue number for the deleted comment; nothing to clean up.\n');
+    return 0;
+  }
+
+  let comments;
+  try {
+    comments = await fetchIssueComments(fetchImpl, token, apiUrl, repo, issueNumber);
+  } catch (error) {
+    log(`[comment-guard] warning: could not list comments to clean up moderation report: ${error.message}\n`);
+    return 0;
+  }
+
+  const marker = `<!-- comment-guard-ref: ${deletedComment.id} -->`;
+  const reports = comments.filter((comment) => (
+    comment
+    && typeof comment.body === 'string'
+    && comment.body.includes(marker)
+    && isOwnBotAuthor(comment, selfLogin)
+  ));
+
+  let cleaned = 0;
+  for (const report of reports) {
+    try {
+      const deleted = await deleteIssueComment(fetchImpl, token, apiUrl, repo, report.id);
+      if (deleted) {
+        cleaned += 1;
+        log(`[comment-guard] deleted moderation comment ${report.id} for removed comment ${deletedComment.id}\n`);
+      } else {
+        log(`[comment-guard] moderation comment ${report.id} was already gone\n`);
+      }
+    } catch (error) {
+      log(`[comment-guard] warning: could not delete moderation comment ${report.id}: ${error.message}\n`);
+    }
+  }
+  return cleaned;
 }
 
 async function postComment(fetchImpl, token, apiUrl, repo, issueNumber, body) {
@@ -603,17 +694,36 @@ async function main({
     if (eventName === 'issue_comment' || eventName === 'pull_request_review_comment') throw error;
   }
 
-  if (event && event.action === 'deleted') {
-    log('[comment-guard] comment was deleted; nothing to scan\n');
-    writeOutputs(skipped, env);
-    return;
-  }
-
   // Look up the authenticated user when a token is available so the action can
-  // skip its own comments regardless of action/dry-run settings.
+  // skip its own comments and recognize its own moderation reports by identity.
   const selfLogin = token
     ? await getAuthenticatedUser(fetchImpl, token, apiUrl)
     : '';
+
+  if (event && event.action === 'deleted') {
+    if (dryRun) {
+      log('[comment-guard] dry-run enabled; skipping moderation-report cleanup for the deleted comment\n');
+      writeOutputs(skipped, env);
+      return;
+    }
+    if (action === 'flag') {
+      log('[comment-guard] flag-only mode; skipping moderation-report cleanup for the deleted comment\n');
+      writeOutputs(skipped, env);
+      return;
+    }
+    log('[comment-guard] comment was deleted; cleaning up any matching moderation report\n');
+    const cleaned = await cleanupModerationReplyForDeletedComment({
+      fetchImpl,
+      token,
+      apiUrl,
+      repo,
+      event,
+      selfLogin,
+      log
+    });
+    writeOutputs({ ...skipped, moderated: cleaned }, env);
+    return;
+  }
 
   let comments;
   const eventComment = event && event.comment;
@@ -749,9 +859,12 @@ module.exports = {
   analyzeCommentWithTimeout,
   apiRoot,
   buildReport,
+  cleanupModerationReplyForDeletedComment,
   compileRules,
   decodeBase64Rules,
+  deleteIssueComment,
   extractSnippet,
+  fetchIssueComments,
   hasAlreadyModerated,
   isTrustedAuthor,
   issueNumberFromComment,

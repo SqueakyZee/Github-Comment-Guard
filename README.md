@@ -17,6 +17,7 @@ It combines deterministic rule matching with lightweight context scoring and deo
 - **Evasion detection**: Comments are scanned as-is and again after normalizing common PowerShell string obfuscation tricks (backticks, split strings, format-operator literals). Newly revealed matches are escalated as `evasion-detected`.
 - **Timeout safety**: Each comment scan runs in a worker with a configurable timeout (`scan-timeout-ms`). A timed-out scan is treated as high-severity hostile input.
 - **Flexible actions**: `flag` (log only), `comment` (post a moderation comment), or `delete` (remove the comment; falls back to comment when deletion is not possible).
+- **Cleanup on deletion**: When a flagged comment is deleted, the matching bot-authored moderation report is deleted too (when the workflow has write permissions and a token).
 - **Safe defaults**: Trusted maintainers (`OWNER`, `MEMBER`, `COLLABORATOR`) are skipped by default; `dry-run` enables `flag` only mode and does not comment or delete.
 - **No self-loops**: The action skips comments authored by its own authenticated GitHub identity (and `github-actions[bot]`) based on the comment author identity from GitHub, not by trusting text inside comment bodies.
 
@@ -51,9 +52,9 @@ name: Comment Guard
 
 on:
   issue_comment:
-    types: [created, edited]
+    types: [created, edited, deleted]
   pull_request_review_comment:
-    types: [created, edited]
+    types: [created, edited, deleted]
 
 permissions:
   contents: read
@@ -81,9 +82,9 @@ name: Comment Guard
 
 on:
   issue_comment:
-    types: [created, edited]
+    types: [created, edited, deleted]
   pull_request_review_comment:
-    types: [created, edited]
+    types: [created, edited, deleted]
 
 permissions:
   contents: read
@@ -110,6 +111,7 @@ Notes:
 - `delete` falls back to posting a moderation comment if deletion fails (for example, insufficient permission in some PR review contexts).
 - On fork pull requests, GitHub may provide a read-only token; `flag` still works, but `comment`/`delete` may be limited.
 - The action skips its own bot-authored comments by identity (`github-actions[bot]` and the authenticated token user). It does **not** trust marker text alone; spoofed markers in normal comments are still scanned. If an old moderation comment remains from a non-bot author, remove it manually or adjust detection rules.
+- To clean up a moderation report when the flagged comment is deleted, include `deleted` in the workflow event types (as in the examples above), use `action: comment` or `delete`, and grant `issues: write`/`pull-requests: write`. `flag` mode and `dry-run` intentionally skip cleanup. If cleanup fails (for example, insufficient permissions), the run continues and logs a warning; the stale bot report can be removed manually.
 
 ## Sweep mode (scheduled / manual scan of recent comments)
 
@@ -171,7 +173,7 @@ This mode is useful for catching comments that existed before the workflow was a
 | ----------- | -------------------------------------------------- |
 | `scanned`   | Number of comments scanned.                        |
 | `flagged`   | Comments flagged at/above the configured severity. |
-| `moderated` | Comments deleted or replied to.                    |
+| `moderated` | Comments deleted, replied to, or cleaned up.       |
 | `level`     | Highest flagged severity (`low` if none).          |
 | `hits`      | Total hits across flagged comments.                |
 | `action`    | Configured action.                                 |
