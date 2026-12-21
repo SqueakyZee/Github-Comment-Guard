@@ -73,7 +73,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           action: ${{ inputs.action || '' }}
           severity: ${{ inputs.severity || '' }}
-          trusted-associations: ${{ inputs.TRUSTED_ASSOCIATIONS || 'OWNER, MEMBER, COLLABORATOR' }}
+          trusted-associations: none
           max-reported-hits: ${{ inputs.max-reported-hits || '20' }}
           proximity-window: ${{ inputs.proximity-window || '150' }}
           comment-age-hours: ${{ inputs.comment-age-hours || '720' }}
