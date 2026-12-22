@@ -299,9 +299,57 @@ test('comment mode posts a moderation comment with marker', async () => {
   const { calls, outputs } = await runAction({ env: { INPUT_ACTION: 'comment', INPUT_TOKEN: 't' }, event: { action: 'created', issue: { number: 1 }, comment: { id: 55, body: 'Buy followers today', user: { login: 'spammer' }, author_association: 'NONE', html_url: 'https://github.com/octo/repo/issues/1#issuecomment-55', issue_url: 'https://api.github.com/repos/octo/repo/issues/1' } }, fetchImpl });
   assert.strictEqual(outputs.flagged, '1');
   assert.strictEqual(outputs.moderated, '1');
-  const post = calls.find((c) => c.options.method === 'POST');
+  const post = calls.find((c) => c.options.method === 'POST' && String(c.options.body || '').includes('comment-guard-ref: 55'));
   assert.ok(post);
-  assert.ok(String(post.options.body).includes('comment-guard-ref: 55'));
+});
+
+test('token permission check posts and deletes a probe comment in write mode', async () => {
+  const { calls, outputs } = await runAction({
+    env: { INPUT_ACTION: 'comment', INPUT_TOKEN: 't' },
+    event: { action: 'created', issue: { number: 1 }, comment: { id: 123, body: 'Buy followers today', user: { login: 'spammer' }, author_association: 'NONE', issue_url: 'https://api.github.com/repos/octo/repo/issues/1' } },
+    fetchImpl: async (url, options) => {
+      if (String(url).endsWith('/issues/1/comments') && options.method === 'POST') {
+        return { ok: true, status: 201, statusText: 'Created', text: async () => JSON.stringify({ id: 424242 }) };
+      }
+      if (String(url).includes('/issues/1/comments?') && !options.method) {
+        return { ok: true, status: 200, statusText: 'OK', text: async () => '[]' };
+      }
+      if (String(url).endsWith('/issues/comments/424242') && options.method === 'DELETE') {
+        return { ok: true, status: 204, statusText: 'No Content', text: async () => '' };
+      }
+      return { ok: true, status: 204, statusText: 'No Content', text: async () => '' };
+    }
+  });
+  assert.strictEqual(outputs.action, 'comment');
+  assert.strictEqual(outputs.flagged, '1');
+  assert.strictEqual(outputs.moderated, '1');
+  const probePost = calls.find((c) => c.options.method === 'POST' && String(c.options.body || '').includes('comment-guard-permission-probe'));
+  assert.ok(probePost, 'permission probe comment was posted');
+  const probeDelete = calls.find((c) => c.options.method === 'DELETE' && String(c.url).endsWith('/issues/comments/424242'));
+  assert.ok(probeDelete, 'permission probe comment was deleted');
+  const reportPost = calls.find((c) => c.options.method === 'POST' && String(c.options.body || '').includes('comment-guard-ref: 123'));
+  assert.ok(reportPost, 'moderation report was posted');
+});
+
+test('token permission check warning does not stop the run when the probe fails', async () => {
+  const { calls, outputs } = await runAction({
+    env: { INPUT_ACTION: 'delete', INPUT_TOKEN: 't' },
+    event: commentEvent('Buy followers today'),
+    fetchImpl: async (url, options) => {
+      if (String(url).includes('/issues/1/comments') && options.method === 'POST') {
+        return { ok: false, status: 403, statusText: 'Forbidden', text: async () => 'permission denied' };
+      }
+      if (String(url).endsWith('/issues/comments/123') && options.method === 'DELETE') {
+        return { ok: false, status: 404, statusText: 'Not Found', text: async () => '' };
+      }
+      return { ok: true, status: 204, statusText: 'No Content', text: async () => '' };
+    }
+  });
+  assert.strictEqual(outputs.flagged, '1');
+  assert.strictEqual(outputs.moderated, '0');
+  const deleteCall = calls.find((c) => c.options.method === 'DELETE');
+  assert.ok(deleteCall, 'delete still attempted after failed permission probe');
+  assert.strictEqual(deleteCall.url, 'https://api.github.com/repos/octo/repo/issues/comments/123');
 });
 
 test('dry-run prevents mutating actions', async () => {

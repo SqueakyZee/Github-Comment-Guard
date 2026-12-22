@@ -70,6 +70,9 @@ jobs:
       - name: Run GitHub Comment Guard
         uses: SqueakyZee/Github-Comment-Guard@main
         with:
+          # GITHUB_TOKEN is sufficient. The workflow's "permissions:" block is already
+          # least-privilege for this action (contents read, issues/pull-requests write).
+          # Do not use a personal access token or grant broader scopes.
           token: ${{ secrets.GITHUB_TOKEN }}
           # Leave action/severity empty on scheduled/comment runs so .github/comment-guard.json settings apply.
           # Manual workflow_dispatch inputs (when provided) take precedence.

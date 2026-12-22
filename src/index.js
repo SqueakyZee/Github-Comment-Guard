@@ -483,7 +483,8 @@ async function cleanupModerationReplyForDeletedComment({
   repo,
   event,
   selfLogin,
-  log = () => {}
+  log = () => {},
+  beforeDelete = () => {}
 }) {
   if (!token) {
     log('[comment-guard] no token available; cannot clean up a moderation report for the deleted comment.\n');
@@ -519,6 +520,7 @@ async function cleanupModerationReplyForDeletedComment({
   let cleaned = 0;
   for (const report of reports) {
     try {
+      await beforeDelete();
       const deleted = await deleteIssueComment(fetchImpl, token, apiUrl, repo, report.id);
       if (deleted) {
         cleaned += 1;
@@ -539,6 +541,32 @@ async function postComment(fetchImpl, token, apiUrl, repo, issueNumber, body) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ body })
   });
+}
+
+// Least-privilege guard: verify the token can actually create issue comments
+// (which requires issues: write) via a post-and-delete round-trip on the probe
+// issue, then remove the probe so no residue is left behind.
+async function checkIssueCommentPermission({ fetchImpl, token, apiUrl, repo, issueNumber, log = () => {} }) {
+  const probe = `<!-- comment-guard-permission-probe: ${issueNumber} -->`;
+  let created;
+  try {
+    created = await postComment(fetchImpl, token, apiUrl, repo, issueNumber, probe);
+  } catch (error) {
+    log(`[comment-guard] warning: token permission check failed to post a probe comment (${error.message}). The token may lack "issues: write" permission; restrict workflow permissions to the minimum required scopes.\n`);
+    return false;
+  }
+  const probeId = created && created.id;
+  if (!probeId) {
+    log('[comment-guard] warning: token permission check created a probe comment but no comment id was returned; verify the probe was not left behind.\n');
+    return true;
+  }
+  try {
+    await deleteIssueComment(fetchImpl, token, apiUrl, repo, probeId);
+    return true;
+  } catch (error) {
+    log(`[comment-guard] warning: token permission check could not delete its own probe comment ${probeId} (${error.message}); the probe may remain in the repository.\n`);
+    return true;
+  }
 }
 
 async function fetchPage(fetchImpl, token, apiUrl, repo, route, page, perPage) {
@@ -700,6 +728,19 @@ async function main({
     ? await getAuthenticatedUser(fetchImpl, token, apiUrl)
     : '';
 
+  // Least-privilege verification: just before the first write of the run, confirm the
+  // token can actually create issue comments via a post-and-delete probe on a single
+  // issue. Failures are logged as warnings (not fatal) so the run still proceeds and
+  // the misconfiguration is visible instead of surfacing later as a failed action.
+  // Runs at most once per invocation, and only when a write is actually about to happen.
+  let probeChecked = false;
+  async function probeWritePermission() {
+    if (probeChecked || action === 'flag' || !token || dryRun) return;
+    probeChecked = true;
+    const probeIssue = issueNumberFromComment(event && event.comment, event) || '1';
+    await checkIssueCommentPermission({ fetchImpl, token, apiUrl, repo, issueNumber: probeIssue, log });
+  }
+
   if (event && event.action === 'deleted') {
     if (dryRun) {
       log('[comment-guard] dry-run enabled; skipping moderation-report cleanup for the deleted comment\n');
@@ -719,7 +760,8 @@ async function main({
       repo,
       event,
       selfLogin,
-      log
+      log,
+      beforeDelete: probeWritePermission
     });
     writeOutputs({ ...skipped, moderated: cleaned }, env);
     return;
@@ -793,6 +835,7 @@ async function main({
     }
 
     if (action === 'delete') {
+      await probeWritePermission();
       try {
         const deleted = await deleteComment(fetchImpl, token, apiUrl, repo, comment, eventName);
         if (deleted) {
@@ -829,6 +872,7 @@ async function main({
       commentId: comment.id
     }, customTemplate);
 
+    await probeWritePermission();
     await postComment(fetchImpl, token, apiUrl, repo, issueNumber, report);
     moderated += 1;
   }
@@ -859,6 +903,7 @@ module.exports = {
   analyzeCommentWithTimeout,
   apiRoot,
   buildReport,
+  checkIssueCommentPermission,
   cleanupModerationReplyForDeletedComment,
   compileRules,
   decodeBase64Rules,

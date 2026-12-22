@@ -44,6 +44,7 @@ This project does not condone, endorse, encourage, or promote the language or be
 > - This is a **Docker-based GitHub Action**, so it runs on **Linux runners only** (e.g. `ubuntu-latest`).
 > - Start with `action: flag` to confirm matches before enabling `comment` or `delete`.
 > - No personal access token is needed. Use `${{ secrets.GITHUB_TOKEN }}` (GitHub provides it automatically).
+> - Keep the workflow `permissions:` block to the minimum scope the `action` input requires (see the examples below). When `action` is `comment` or `delete`, the action probes its token's write access at start of the run and warns clearly if it is missing.
 
 ### Safe mode (recommended first): flag only, no write permissions
 
@@ -110,6 +111,7 @@ Notes:
 - Deleting comments is permanent.
 - `delete` falls back to posting a moderation comment if deletion fails (for example, insufficient permission in some PR review contexts).
 - On fork pull requests, GitHub may provide a read-only token; `flag` still works, but `comment`/`delete` may be limited.
+- **Least-privilege token check**: When `action` is `comment` or `delete` (and not `dry-run`), the action verifies its token can actually write issue comments by posting a small probe comment on a single issue and immediately deleting it. If the check fails (for example, the workflow's `permissions:` block omits `issues: write`), a warning is logged and the run continues, so the misconfiguration is visible in the logs instead of surfacing later as a failed moderation action. Keep the workflow `permissions:` block minimal: `contents: read` plus `issues: write` and `pull-requests: write` are all the action needs; do not grant repository-admin or broad-read tokens.
 - The action skips its own bot-authored comments by identity (`github-actions[bot]` and the authenticated token user). It does **not** trust marker text alone; spoofed markers in normal comments are still scanned. If an old moderation comment remains from a non-bot author, remove it manually or adjust detection rules.
 - To clean up a moderation report when the flagged comment is deleted, include `deleted` in the workflow event types (as in the examples above), use `action: comment` or `delete`, and grant `issues: write`/`pull-requests: write`. `flag` mode and `dry-run` intentionally skip cleanup. If cleanup fails (for example, insufficient permissions), the run continues and logs a warning; the stale bot report can be removed manually.
 

@@ -7,7 +7,7 @@ branding:
 
 inputs:
   token:
-    description: "GitHub token; required for delete/comment actions and for sweep mode"
+    description: "GitHub token; required for delete/comment actions and for sweep mode. Use the workflow GITHUB_TOKEN with a least-privilege permissions block (contents: read, issues: write, pull-requests: write); do not use personal or over-permissioned tokens."
     required: false
     default: ${{ github.token }}
   action:
