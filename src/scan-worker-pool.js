@@ -1,0 +1,144 @@
+'use strict';
+
+// A lightweight worker pool to reuse workers for comment scanning.
+// PERF-01: Reuses Node.js Worker threads to avoid process initialization overhead
+// during large sweeps. Worker threads are kept alive and sent tasks via IPC.
+
+const { Worker } = require('worker_threads');
+const path = require('path');
+
+class ScanWorkerPool {
+  constructor(workerScript, { size = 1, rules = [], maxReportedHits = 20, proximityWindow = 150 } = {}) {
+    this.workerScript = workerScript;
+    this.size = Math.max(1, size);
+    this.rules = rules.map((rule) => ({
+      id: rule.id,
+      description: rule.description,
+      severity: rule.severity,
+      patterns: rule.patterns.map((p) => ({ source: p.source, flags: p.flags }))
+    }));
+    this.maxReportedHits = maxReportedHits;
+    this.proximityWindow = proximityWindow;
+    this.workers = [];
+    this.queue = [];
+    this.closed = false;
+  }
+
+  // Spawns a single worker and adds it to the pool.
+  _spawn() {
+    const worker = new Worker(this.workerScript, {
+      workerData: {
+        text: '', // placeholder, sent via message
+        rules: this.rules,
+        maxReportedHits: this.maxReportedHits,
+        proximityWindow: this.proximityWindow,
+        poolMode: true
+      }
+    });
+    worker.unref();
+
+    const entry = { worker, busy: false };
+    this.workers.push(entry);
+
+    worker.on('error', (error) => {
+      if (entry.reject) entry.reject(error);
+      this._removeWorker(entry);
+    });
+
+    worker.on('exit', (code) => {
+      if (entry.reject && !this.closed) {
+        entry.reject(new Error(`Worker exited unexpectedly (code ${code})`));
+      }
+      this._removeWorker(entry);
+    });
+
+    return entry;
+  }
+
+  _removeWorker(entry) {
+    const idx = this.workers.indexOf(entry);
+    if (idx !== -1) this.workers.splice(idx, 1);
+    if (!this.closed && this.workers.length < this.size) {
+      this._spawn();
+    }
+  }
+
+  _runNext() {
+    if (this.queue.length === 0) return;
+    const available = this.workers.find((w) => !w.busy);
+    if (!available) {
+      if (this.workers.length < this.size) {
+        this._spawn();
+        this._runNext();
+      }
+      return;
+    }
+
+    const { text, timeoutMs, resolve, reject } = this.queue.shift();
+    available.busy = true;
+    available.resolve = resolve;
+    available.reject = reject;
+
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      available.busy = false;
+      available.resolve = null;
+      available.reject = null;
+      available.worker.removeAllListeners('message');
+      
+      // A timed-out worker might be stuck in a ReDoS loop.
+      // We must terminate it and let _removeWorker spawn a replacement.
+      available.worker.terminate().catch(() => {});
+      this._removeWorker(available);
+
+      resolve({
+        timedOut: true,
+        hits: [{
+          rule: 'scan-timeout',
+          description: `Scanning exceeded ${timeoutMs} ms and was stopped; treated as hostile input`,
+          severity: 'high',
+          index: -1,
+          length: 0,
+          snippet: ''
+        }],
+        level: 'high',
+        score: 999,
+        baseScore: 999,
+        context: { signals: [], summary: { warnings: 0, instructions: 0, indicators: 0 } },
+        assessment: 'Scan timed out and was treated as hostile input.'
+      });
+      this._runNext();
+    }, timeoutMs);
+
+    available.worker.once('message', (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      available.busy = false;
+      available.resolve = null;
+      available.reject = null;
+      resolve(result);
+      this._runNext();
+    });
+
+    available.worker.postMessage({ text });
+  }
+
+  scan(text, timeoutMs) {
+    if (this.closed) return Promise.reject(new Error('Pool is closed'));
+    return new Promise((resolve, reject) => {
+      this.queue.push({ text, timeoutMs, resolve, reject });
+      this._runNext();
+    });
+  }
+
+  async drain() {
+    this.closed = true;
+    const terminations = this.workers.map((w) => w.worker.terminate());
+    await Promise.all(terminations);
+  }
+}
+
+module.exports = { ScanWorkerPool };

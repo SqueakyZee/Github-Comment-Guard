@@ -1,0 +1,50 @@
+'use strict';
+
+const assert = require('assert');
+const test = typeof globalThis.test === 'function' ? globalThis.test : require('node:test');
+const path = require('path');
+const { ScanWorkerPool } = require('../src/scan-worker-pool');
+
+const rules = [
+  { id: 'test-rule', description: 'Test Rule', severity: 'medium', patterns: [{ source: 'badword', flags: 'gi' }] }
+];
+
+test('ScanWorkerPool scans text and returns results', async () => {
+  const pool = new ScanWorkerPool(path.join(__dirname, '..', 'src', 'scan-worker.js'), { size: 1, rules });
+  const result = await pool.scan('This is a badword.', 2000);
+  assert.strictEqual(result.level, 'medium');
+  assert.strictEqual(result.hits.length, 1);
+  assert.strictEqual(result.hits[0].rule, 'test-rule');
+  await pool.drain();
+});
+
+test('ScanWorkerPool reuses workers', async () => {
+  const pool = new ScanWorkerPool(path.join(__dirname, '..', 'src', 'scan-worker.js'), { size: 1, rules });
+  const r1 = await pool.scan('badword one', 2000);
+  const r2 = await pool.scan('badword two', 2000);
+  assert.strictEqual(r1.hits.length, 1);
+  assert.strictEqual(r2.hits.length, 1);
+  assert.strictEqual(pool.workers.length, 1);
+  await pool.drain();
+});
+
+test('ScanWorkerPool handles timeouts by replacing workers', async () => {
+  const pool = new ScanWorkerPool(path.join(__dirname, '..', 'src', 'scan-worker.js'), { size: 1, rules });
+  // catastrophic regex built directly
+  const slowRule = { id: 'slow', severity: 'high', patterns: [{ source: '(a+)+$', flags: 'gi' }] };
+  const slowPool = new ScanWorkerPool(path.join(__dirname, '..', 'src', 'scan-worker.js'), { size: 1, rules: [slowRule] });
+  
+  const start = Date.now();
+  const result = await slowPool.scan('a'.repeat(25) + '!', 200);
+  assert.strictEqual(result.timedOut, true);
+  assert.ok(Date.now() - start < 2000);
+  
+  // The worker should have been replaced
+  assert.strictEqual(slowPool.workers.length, 1);
+  
+  const result2 = await slowPool.scan('safe text', 2000);
+  assert.strictEqual(result2.level, 'low');
+  
+  await slowPool.drain();
+  await pool.drain();
+});

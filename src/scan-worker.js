@@ -13,18 +13,31 @@ const rules = workerData.rules.map((rule) => ({
   patterns: rule.patterns.map((pattern) => new RegExp(pattern.source, pattern.flags))
 }));
 
-const result = analyzeComment(workerData.text, rules, workerData.maxReportedHits);
-for (const signal of spamSignals(workerData.text)) {
-  result.hits.push({ rule: 'spam-heuristics', description: signal, severity: 'low', index: -1, length: 0, snippet: '' });
+function performScan(text) {
+  const result = analyzeComment(text, rules, workerData.maxReportedHits);
+  for (const signal of spamSignals(text)) {
+    result.hits.push({ rule: 'spam-heuristics', description: signal, severity: 'low', index: -1, length: 0, snippet: '' });
+  }
+  if (result.hits.length > workerData.maxReportedHits) result.hits.splice(workerData.maxReportedHits);
+  const context = analyzeContext(String(text || ''), result.hits, workerData.proximityWindow);
+  const scored = calculateScore(result.hits, context);
+  return {
+    hits: result.hits,
+    level: scored.level,
+    score: scored.score,
+    baseScore: scored.baseScore,
+    context,
+    assessment: scored.assessment
+  };
 }
-if (result.hits.length > workerData.maxReportedHits) result.hits.splice(workerData.maxReportedHits);
-const context = analyzeContext(String(workerData.text || ''), result.hits, workerData.proximityWindow);
-const scored = calculateScore(result.hits, context);
-parentPort.postMessage({
-  hits: result.hits,
-  level: scored.level,
-  score: scored.score,
-  baseScore: scored.baseScore,
-  context,
-  assessment: scored.assessment
-});
+
+if (workerData.poolMode) {
+  parentPort.on('message', (msg) => {
+    const result = performScan(msg.text);
+    parentPort.postMessage(result);
+  });
+} else {
+  const result = performScan(workerData.text);
+  parentPort.postMessage(result);
+}
+

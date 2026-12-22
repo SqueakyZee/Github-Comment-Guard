@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { Worker } = require('worker_threads');
+const { ScanWorkerPool } = require('./scan-worker-pool');
 const { SEVERITY_ORDER, analyzeComment, extractSnippet, scanText } = require('./scanner');
 const { analyzeContext } = require('./context');
 const { calculateScore } = require('./scoring');
@@ -252,12 +253,12 @@ async function analyzeCommentWithTimeout(content, rules, timeoutMs = DEFAULT_SCA
     patterns: rule.patterns.map((pattern) => ({ source: pattern.source, flags: pattern.flags }))
   }));
 
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(path.join(__dirname, 'scan-worker.js'), {
-      workerData: { text: String(content || ''), rules: workerRules, maxReportedHits, proximityWindow }
-    });
-    worker.unref(); // a stuck worker must never keep the process alive
+  const worker = new Worker(path.join(__dirname, 'scan-worker.js'), {
+    workerData: { text: String(content || ''), rules: workerRules, maxReportedHits, proximityWindow }
+  });
+  worker.unref(); // a stuck worker must never keep the process alive
 
+  return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (settle, value) => {
       if (settled) return;
@@ -863,6 +864,10 @@ async function main({
 
   log(`[comment-guard] v${VERSION} · repo=${repo} · action=${action} · min-severity=${severity} · rules=${rules.length}\n`);
 
+  const pool = (comments.length > 1)
+    ? new ScanWorkerPool(path.join(__dirname, 'scan-worker.js'), { size: 2, rules, maxReportedHits, proximityWindow })
+    : null;
+
   for (const comment of comments) {
     if (!comment) continue;
     if (!isCommentWithinAge(comment, commentAgeHours)) continue;
@@ -871,6 +876,7 @@ async function main({
     if (isOwnBotAuthor(comment, selfLogin)) {
       if (hasEventComment) {
         log(`[comment-guard] skipped comment ${comment.id || '?'} (own bot comment)\n`);
+        if (pool) await pool.drain();
         writeOutputs(skipped, env);
         return;
       }
@@ -879,6 +885,7 @@ async function main({
     if (isTrustedAuthor(comment, trusted)) {
       if (hasEventComment) {
         log(`[comment-guard] skipped @${author} (${String(comment.author_association || '').toUpperCase()})\n`);
+        if (pool) await pool.drain();
         writeOutputs(skipped, env);
         return;
       }
@@ -887,7 +894,9 @@ async function main({
     if (typeof comment.body !== 'string') continue;
 
     scanned += 1;
-    const result = await analyzeCommentWithTimeout(comment.body, rules, scanTimeoutMs, maxReportedHits, proximityWindow);
+    const result = pool
+      ? await pool.scan(comment.body, scanTimeoutMs)
+      : await analyzeCommentWithTimeout(comment.body, rules, scanTimeoutMs, maxReportedHits, proximityWindow);
     if (result.timedOut) {
       log(`::warning title=Comment Guard::scan of comment ${comment.id || '?'} exceeded ${scanTimeoutMs} ms; treated as hostile\n`);
     }
@@ -951,6 +960,8 @@ async function main({
     await postComment(fetchImpl, token, apiUrl, repo, issueNumber, report);
     moderated += 1;
   }
+
+  if (pool) await pool.drain();
 
   const levelName = Object.keys(SEVERITY_ORDER).find((k) => SEVERITY_ORDER[k] === topLevel) || 'low';
   const summary = {
