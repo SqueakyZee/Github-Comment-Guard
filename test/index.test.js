@@ -18,11 +18,14 @@ const {
   issueNumberFromComment,
   linkHosts,
   loadBundledRules,
+  loadRepoConfig,
   main,
   normalizeSeverity,
   parseAssociations,
   parseCustomRules,
   parseScanTimeout,
+  detectReDoSRisk,
+  isReDoSRisky,
   scanText,
   shouldFlag,
   spamSignals
@@ -390,7 +393,9 @@ test('invalid action/severity/timeout are rejected', async () => {
   await assert.rejects(runAction({ env: { 'INPUT_SCAN-TIMEOUT-MS': 'soon' }, event: commentEvent('x') }), /scan-timeout-ms/);
 });
 
-const SLOW_RULES = JSON.stringify([{ id: 'slow-rule', severity: 'low', patterns: ['(a+)+$'] }]);
+// The catastrophic pattern is built directly (bypassing the compile-time ReDoS gate)
+// so this test exercises the worker timeout backstop, which is the second line of
+// defense for patterns that slip past the static heuristic.
 const SLOW_COMMENT = 'a'.repeat(45) + '!';
 
 test('scan timeout input is validated', () => {
@@ -410,13 +415,51 @@ test('the threaded scan gives the same answer as the direct scan', async () => {
 });
 
 test('a scan that runs too long is stopped and treated as high severity', async () => {
-  const rules = compileRules(parseCustomRules(SLOW_RULES));
+  const slowRule = { id: 'slow-rule', description: 'slow-rule', severity: 'low', patterns: [new RegExp('(a+)+$', 'gi')] };
   const start = Date.now();
-  const result = await analyzeCommentWithTimeout(SLOW_COMMENT, rules, 300);
+  const result = await analyzeCommentWithTimeout(SLOW_COMMENT, [slowRule], 300);
   assert.strictEqual(result.timedOut, true);
   assert.strictEqual(result.level, 'high');
   assert.strictEqual(result.hits[0].rule, 'scan-timeout');
   assert.ok(Date.now() - start < 3000);
+});
+
+test('custom rules reject catastrophic (ReDoS) patterns before compilation', () => {
+  assert.throws(
+    () => parseCustomRules(JSON.stringify([{ id: 'risky', severity: 'low', patterns: ['(a+)+$'] }])),
+    /ReDoS risk/
+  );
+  assert.throws(
+    () => parseCustomRules(JSON.stringify([{ id: 'risky', severity: 'low', patterns: ['(\\d+)+'] }])),
+    /ReDoS risk/
+  );
+});
+
+test('isReDoSRisk flags the classic catastrophic shapes but accepts the bundled-safe ones', () => {
+  for (const risky of ['(a+)+', '(a+)+$', '(\\d+)+', '(\\w+)+', '(.*)*', '(x|xx)+', '(a|a)+', '([a-z]+)*', '(\\s*)*', '(a+){2,}', '(a*)*']) {
+    assert.strictEqual(isReDoSRisky(risky), true, `expected risky: ${risky}`);
+    assert.ok(detectReDoSRisk(risky), `expected a reason: ${risky}`);
+  }
+  for (const safe of ['phishing', 'credential\\s*(stealer|harvester|stuffing)', '(.)\\1{20,}', '\\b(haha|lol|xd)\\b(\\s+\\b(haha|lol|xd)\\b){5,}', '("[^"\'\\n]{1,6}"\\s*\\+\\s*){2,8}', 'buy\\s+(now|cheap)', 'a{2,3}', '\\b[A-Z]{25,}\\b']) {
+    assert.strictEqual(isReDoSRisky(safe), false, `expected safe: ${safe}`);
+  }
+});
+
+test('lenient rule sources skip ReDoS-risky patterns with a warning instead of throwing', () => {
+  const warnings = [];
+  const log = (line) => warnings.push(line);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-redos-'));
+  fs.mkdirSync(path.join(dir, '.github'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.github', 'comment-guard.json'), JSON.stringify({
+    rules: [
+      { id: 'safe-rule', severity: 'medium', patterns: ['legitword'] },
+      { id: 'risky-rule', severity: 'medium', patterns: ['(a+)+'] }
+    ]
+  }));
+  const config = loadRepoConfig(dir, log);
+  assert.strictEqual(config.rules.length, 1);
+  assert.strictEqual(config.rules[0].id, 'safe-rule');
+  assert.ok(warnings.some((w) => w.includes('repo-config') && w.includes('ReDoS risk')));
 });
 
 test('violent-extremism rules detect bomb-making terms', () => {

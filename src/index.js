@@ -8,6 +8,7 @@ const { SEVERITY_ORDER, analyzeComment, extractSnippet, scanText } = require('./
 const { analyzeContext } = require('./context');
 const { calculateScore } = require('./scoring');
 const { linkHosts, spamSignals } = require('./heuristics');
+const { detectReDoSRisk, isReDoSRisky } = require('./regex-safety');
 
 const VERSION = '2.0.0';
 const DEFAULT_TRUSTED_ASSOCIATIONS = 'OWNER,MEMBER,COLLABORATOR';
@@ -73,6 +74,16 @@ function compileRuleItem(item, index, source, { strict = true, log = () => {} } 
   for (const pattern of item.patterns) {
     if (typeof pattern !== 'string' || pattern.length === 0) {
       const msg = `${source} rule ${index + 1} patterns must be non-empty strings.`;
+      if (strict) throw new Error(msg);
+      log(`[comment-guard] warning: ${msg}\n`);
+      return null;
+    }
+    // SEC-02: reject user-supplied patterns that look like catastrophic-backtracking
+    // (ReDoS) vectors before they are compiled. Static, zero-cost check; the worker
+    // timeout remains a backstop for patterns this heuristic does not flag.
+    const risk = detectReDoSRisk(pattern);
+    if (risk) {
+      const msg = `${source} rule ${index + 1} pattern ${JSON.stringify(pattern)} looks like a ReDoS risk (${risk}) and was rejected.`;
       if (strict) throw new Error(msg);
       log(`[comment-guard] warning: ${msg}\n`);
       return null;
@@ -922,6 +933,8 @@ module.exports = {
   parseAssociations,
   parseCustomRules,
   parseScanTimeout,
+  detectReDoSRisk,
+  isReDoSRisky,
   scanText,
   shouldFlag,
   spamSignals

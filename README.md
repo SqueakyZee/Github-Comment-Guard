@@ -16,6 +16,7 @@ It combines deterministic rule matching with lightweight context scoring and deo
 - **Context-aware scoring**: Warning language near a hit can reduce score; execution instructions near a hit can increase score. Rule severity remains the primary action threshold.
 - **Evasion detection**: Comments are scanned as-is and again after normalizing common PowerShell string obfuscation tricks (backticks, split strings, format-operator literals). Newly revealed matches are escalated as `evasion-detected`.
 - **Timeout safety**: Each comment scan runs in a worker with a configurable timeout (`scan-timeout-ms`). A timed-out scan is treated as high-severity hostile input.
+- **ReDoS hardening**: User-supplied rule patterns (`rules` / `rules-base64`) are screened with a static heuristic that rejects catastrophic-backtracking shapes (nested quantifiers, ambiguous alternation under an unbounded quantifier) before they are compiled. Custom rules that fail the check fail the run so the misconfiguration is visible; bundled rules and repo-config rules that fail it are skipped with a warning. The worker timeout remains a backstop for patterns the heuristic does not flag.
 - **Flexible actions**: `flag` (log only), `comment` (post a moderation comment), or `delete` (remove the comment; falls back to comment when deletion is not possible).
 - **Cleanup on deletion**: When a flagged comment is deleted, the matching bot-authored moderation report is deleted too (when the workflow has write permissions and a token).
 - **Safe defaults**: Trusted maintainers (`OWNER`, `MEMBER`, `COLLABORATOR`) are skipped by default; `dry-run` enables `flag` only mode and does not comment or delete.
@@ -202,7 +203,7 @@ This makes it easy to:
 }
 ```
 
-Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. Invalid custom rule JSON/patterns/severities fail the run (so misconfiguration is visible). Invalid repo config rules are skipped with a warning.
+Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. Invalid custom rule JSON/patterns/severities fail the run (so misconfiguration is visible). Invalid repo config rules are skipped with a warning. Patterns that look like catastrophic-backtracking (ReDoS) vectors — for example nested quantifiers such as `(a+)+` or ambiguous alternation under an unbounded quantifier such as `(x|xx)+` — are rejected by the same gate: in strict sources (custom `rules` / `rules-base64`) the run fails with a `ReDoS risk` error, while in lenient sources (repo config and bundled rules) the offending rule is skipped with a warning.
 
 ### Disabling Bundled Rules
 
@@ -262,6 +263,7 @@ This repository's example workflow passes `action`/`severity` as empty strings f
 
 ## Detection model
 
+0. **Validate patterns**: User-supplied rule patterns are screened by a static ReDoS heuristic before compilation; catastrophic shapes are rejected (or skipped with a warning in lenient sources).
 1. **Scan**: Apply regex rules to the original comment.
 2. **Normalize & rescan**: Undo common PowerShell obfuscation tricks and rescan; newly revealed hits add an `evasion-detected` high-severity hit.
 3. **Heuristics**: Add low-severity spam signals (repetition, many distinct link hosts, mostly-uppercase text).

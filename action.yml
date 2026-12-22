@@ -19,11 +19,11 @@ inputs:
     required: false
     default: "medium"
   rules:
-    description: "Optional JSON array (or object with rules array) of custom rules"
+    description: "Optional JSON array (or object with rules array) of custom rules. Patterns that look like catastrophic-backtracking (ReDoS) vectors are rejected and fail the run."
     required: false
     default: ""
   rules-base64:
-    description: "Optional base64-encoded JSON rules (array or object with rules array)"
+    description: "Optional base64-encoded JSON rules (array or object with rules array). ReDoS-risky patterns are rejected and fail the run."
     required: false
     default: ""
   comment-template:
