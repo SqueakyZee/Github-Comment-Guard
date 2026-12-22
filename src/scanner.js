@@ -6,13 +6,35 @@ const SEVERITY_ORDER = { low: 0, medium: 1, high: 2 };
 const SNIPPET_CONTEXT = 50;
 const SNIPPET_MAX = 100;
 
+// ROB-02: snippet boundaries must not fall between the two halves of a UTF-16
+// surrogate pair (astral characters like emoji), or the snippet would contain
+// a lone surrogate. These helpers nudge slice boundaries off such splits.
+function isHighSurrogate(code) {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code) {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+function codeAt(text, index) {
+  return index < 0 || index >= text.length ? NaN : text.charCodeAt(index);
+}
+
 function extractSnippet(content, index, length) {
-  const start = Math.max(0, index - SNIPPET_CONTEXT);
-  const end = Math.min(content.length, index + length + SNIPPET_CONTEXT);
+  let start = Math.max(0, index - SNIPPET_CONTEXT);
+  let end = Math.min(content.length, index + length + SNIPPET_CONTEXT);
+  if (start > 0 && isLowSurrogate(codeAt(content, start))) start -= 1; // keep the pair's high half
+  if (isLowSurrogate(codeAt(content, end))) end += 1; // keep the pair's low half
   let snippet = content.slice(start, end).replace(/\s+/g, ' ').trim();
   if (start > 0) snippet = '...' + snippet;
   if (end < content.length) snippet = snippet + '...';
-  return snippet.length > SNIPPET_MAX ? snippet.slice(0, SNIPPET_MAX) + '...' : snippet;
+  if (snippet.length > SNIPPET_MAX) {
+    let cut = SNIPPET_MAX;
+    if (isLowSurrogate(codeAt(snippet, cut))) cut -= 1; // never leave a lone high half behind
+    snippet = snippet.slice(0, cut) + '...';
+  }
+  return snippet;
 }
 
 // Runs every rule against one piece of text.

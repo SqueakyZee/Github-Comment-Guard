@@ -9,11 +9,15 @@ const path = require('path');
 const {
   analyzeComment,
   analyzeCommentWithTimeout,
+  API_MAX_ATTEMPTS,
+  apiFetch,
+  apiJson,
   apiRoot,
   buildReport,
   compileRules,
   decodeBase64Rules,
   extractSnippet,
+  isRetriableStatus,
   isTrustedAuthor,
   issueNumberFromComment,
   linkHosts,
@@ -23,7 +27,9 @@ const {
   normalizeSeverity,
   parseAssociations,
   parseCustomRules,
+  parseRetryAfterHeader,
   parseScanTimeout,
+  retryDelayMs,
   detectReDoSRisk,
   isReDoSRisky,
   scanText,
@@ -208,6 +214,43 @@ test('extractSnippet/linkHosts/spamSignals helpers work', () => {
   assert.ok(signals.length > 0);
 });
 
+// ROB-02: snippet boundaries must not split UTF-16 surrogate pairs (astral
+// characters such as emoji) into lone surrogates.
+function containsLoneSurrogate(text) {
+  return /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);
+}
+
+test('extractSnippet does not split a surrogate pair at the start boundary', () => {
+  // '🎉' (D83C DDF9) sits at UTF-16 positions 49-50; index 100 makes start 50 (the low half).
+  const text = 'a'.repeat(49) + '🎉' + 'badword' + 'b'.repeat(60);
+  const snippet = extractSnippet(text, 100, 5);
+  assert.ok(snippet.includes('🎉'), 'the pair must stay intact at the start boundary');
+  assert.strictEqual(containsLoneSurrogate(snippet), false);
+});
+
+test('extractSnippet does not split a surrogate pair at the end boundary', () => {
+  // '🎉' sits at UTF-16 positions 71-72; end = 20 + 2 + 50 = 72 lands on the low half.
+  const text = 'a'.repeat(20) + 'x'.repeat(31) + 'b'.repeat(20) + '🎉' + 'c'.repeat(10);
+  const snippet = extractSnippet(text, 20, 2);
+  assert.ok(snippet.includes('🎉'), 'the pair must stay intact at the end boundary');
+  assert.strictEqual(containsLoneSurrogate(snippet), false);
+});
+
+test('extractSnippet truncation does not leave a lone high surrogate behind', () => {
+  // After '...' + slice the SNIPPET_MAX (100) cut lands exactly on the low half of '🎉'.
+  const text = 'a'.repeat(3) + 'b'.repeat(96) + '🎉' + 'c'.repeat(40);
+  const snippet = extractSnippet(text, 53, 38);
+  assert.strictEqual(containsLoneSurrogate(snippet), false);
+  assert.ok(snippet.endsWith('...'));
+});
+
+test('extractSnippet leaves plain-ascii snippets unchanged', () => {
+  const text = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const snippet = extractSnippet(text, 10, 5);
+  assert.strictEqual(snippet, text);
+  assert.strictEqual(containsLoneSurrogate(snippet), false);
+});
+
 test('buildReport and issue extraction work', () => {
   const report = buildReport({ title: 'test report', repo: 'owner/repo', author: 'badactor', authorUrl: 'https://github.com/badactor', commentUrl: 'https://github.com/owner/repo/issues/1#issuecomment-123', level: 'high', score: 12, hits: [{ rule: 'remote-access-trojan', description: 'RAT Trojan pattern', severity: 'high', snippet: '...rat trojan...' }], commentId: 123 });
   assert.ok(report.includes('badactor'));
@@ -222,6 +265,162 @@ test('api-url must be HTTPS', () => {
   assert.strictEqual(apiRoot('https://ghe.example.com/api/v3/'), 'https://ghe.example.com/api/v3');
   assert.throws(() => apiRoot('http://ghe.example.com/api/v3'), /HTTPS/);
   assert.throws(() => apiRoot('not a url'));
+});
+
+// ROB-01: retry / backoff helpers.
+const instantSleep = () => Promise.resolve();
+
+test('Retry-After header parsing supports seconds and HTTP dates', () => {
+  assert.strictEqual(parseRetryAfterHeader('0'), 0);
+  assert.strictEqual(parseRetryAfterHeader('3'), 3000);
+  assert.strictEqual(parseRetryAfterHeader('garbage'), null);
+  assert.strictEqual(parseRetryAfterHeader(undefined), null);
+  const future = new Date(Date.now() + 5000).toUTCString();
+  const delta = parseRetryAfterHeader(future);
+  assert.ok(delta !== null && delta > 0 && delta <= 5000, `expected ~5000ms, got ${delta}`);
+});
+
+test('retriable status detection honors 429, 5xx, and 403 with Retry-After', () => {
+  assert.strictEqual(isRetriableStatus(429, {}), true);
+  for (const status of [500, 502, 503, 504]) assert.strictEqual(isRetriableStatus(status, {}), true, String(status));
+  assert.strictEqual(isRetriableStatus(403, {}), false);
+  assert.strictEqual(isRetriableStatus(403, { headers: { 'retry-after': '0' } }), true);
+  assert.strictEqual(isRetriableStatus(404, {}), false);
+  assert.strictEqual(isRetriableStatus(200, {}), false);
+});
+
+test('backoff delay doubles with jitter and is capped, honoring Retry-After', () => {
+  assert.strictEqual(retryDelayMs(0, null, () => 0.5), 250);
+  assert.strictEqual(retryDelayMs(1, null, () => 0.5), 500);
+  assert.strictEqual(retryDelayMs(2, null, () => 0.5), 1000);
+  assert.strictEqual(retryDelayMs(0, null, () => 1), 500);
+  assert.strictEqual(retryDelayMs(0, null, () => 0), 0);
+  assert.strictEqual(retryDelayMs(10, null, () => 1), 30000);
+  assert.strictEqual(retryDelayMs(0, { headers: { 'retry-after': '2' } }, () => 0.5), 2000);
+  assert.strictEqual(retryDelayMs(0, { headers: { 'retry-after': '999' } }, () => 1), 30000);
+});
+
+test('apiJson retries 429 responses and honors Retry-After', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    if (calls === 1) return { ok: false, status: 429, statusText: 'Too Many Requests', headers: { 'retry-after': '0' }, text: async () => 'rate limited' };
+    return { ok: true, status: 200, statusText: 'OK', headers: {}, text: async () => '{"a":1}' };
+  };
+  const payload = await apiJson(fetchImpl, 't', 'https://api.github.com', '/user', {}, { sleep: instantSleep });
+  assert.deepStrictEqual(payload, { a: 1 });
+  assert.strictEqual(calls, 2);
+});
+
+test('apiJson retries 5xx responses', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    if (calls === 1) return { ok: false, status: 503, statusText: 'Service Unavailable', headers: { 'retry-after': '0' }, text: async () => '' };
+    return { ok: true, status: 200, statusText: 'OK', headers: {}, text: async () => '[]' };
+  };
+  const payload = await apiJson(fetchImpl, 't', 'https://api.github.com', '/repos/octo/repo/issues/1/comments', {}, { sleep: instantSleep });
+  assert.deepStrictEqual(payload, []);
+  assert.strictEqual(calls, 2);
+});
+
+test('403 without a Retry-After header is not retried', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return { ok: false, status: 403, statusText: 'Forbidden', headers: {}, text: async () => 'permission denied' };
+  };
+  await assert.rejects(apiJson(fetchImpl, 't', 'https://api.github.com', '/user', {}, { sleep: instantSleep }), /403/);
+  assert.strictEqual(calls, 1);
+});
+
+test('404 responses are never retried', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return { ok: false, status: 404, statusText: 'Not Found', headers: {}, text: async () => '' };
+  };
+  await assert.rejects(apiJson(fetchImpl, 't', 'https://api.github.com', '/user', {}, { sleep: instantSleep }), /404/);
+  assert.strictEqual(calls, 1);
+});
+
+test('transient network failures are retried', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    if (calls < 3) throw new Error('ECONNRESET');
+    return { ok: true, status: 200, statusText: 'OK', headers: {}, text: async () => '{"login":"octo"}' };
+  };
+  const payload = await apiJson(fetchImpl, 't', 'https://api.github.com', '/user', {}, { sleep: instantSleep });
+  assert.strictEqual(payload.login, 'octo');
+  assert.strictEqual(calls, 3);
+});
+
+test('apiJson gives up after the final attempt and reports the failure', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return { ok: false, status: 429, statusText: 'Too Many Requests', headers: { 'retry-after': '0' }, text: async () => '' };
+  };
+  await assert.rejects(
+    apiJson(fetchImpl, 't', 'https://api.github.com', '/user', {}, { sleep: instantSleep }),
+    /GitHub API 429/
+  );
+  assert.strictEqual(calls, API_MAX_ATTEMPTS);
+});
+
+test('apiFetch applies the same retry behavior to raw responses', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error('EAI_AGAIN');
+    if (calls === 2) return { ok: false, status: 500, statusText: 'Internal Server Error', headers: { 'retry-after': '0' }, text: async () => '' };
+    return { ok: true, status: 200, statusText: 'OK', headers: {}, text: async () => '{}' };
+  };
+  const response = await apiFetch(fetchImpl, 't', 'https://api.github.com', '/user', {}, { sleep: instantSleep });
+  assert.strictEqual(response.status, 200);
+  assert.strictEqual(calls, 3);
+});
+
+test('a 429 on the permission probe is retried and the run still moderates', async () => {
+  let probePosts = 0;
+  const fetchImpl = async (url, options) => {
+    const u = String(url);
+    const method = options && options.method;
+    if (method === 'POST' && u.endsWith('/issues/1/comments') && !String(options.body || '').includes('comment-guard-ref')) {
+      probePosts += 1;
+      if (probePosts === 1) {
+        return { ok: false, status: 429, statusText: 'Too Many Requests', headers: { 'retry-after': '0' }, text: async () => 'secondary rate limit' };
+      }
+      return { ok: true, status: 201, statusText: 'Created', text: async () => JSON.stringify({ id: 424242 }) };
+    }
+    if (method === 'DELETE' && u.endsWith('/issues/comments/424242')) {
+      return { ok: true, status: 204, statusText: 'No Content', text: async () => '' };
+    }
+    if (!method && u.includes('/issues/1/comments?')) {
+      return { ok: true, status: 200, statusText: 'OK', text: async () => '[]' };
+    }
+    return { ok: true, status: 201, statusText: 'Created', text: async () => '{"id":999}' };
+  };
+  const { calls, outputs } = await runAction({
+    env: { INPUT_ACTION: 'comment', INPUT_TOKEN: 't' },
+    event: {
+      action: 'created',
+      issue: { number: 1 },
+      comment: {
+        id: 123,
+        body: 'Buy followers today',
+        user: { login: 'spammer' },
+        author_association: 'NONE',
+        issue_url: 'https://api.github.com/repos/octo/repo/issues/1'
+      }
+    },
+    fetchImpl
+  });
+  assert.strictEqual(outputs.flagged, '1');
+  assert.strictEqual(outputs.moderated, '1');
+  assert.strictEqual(probePosts, 2, 'probe was retried once after the 429');
+  assert.strictEqual(calls.length, 6);
 });
 
 test('trusted author associations are parsed and matched', () => {

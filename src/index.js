@@ -325,15 +325,79 @@ function buildHeaders(token, extra = {}) {
   return headers;
 }
 
-async function apiFetch(fetchImpl, token, apiUrl, route, options = {}) {
-  return fetchImpl(`${apiRoot(apiUrl)}${route}`, {
-    ...options,
-    headers: buildHeaders(token, options.headers)
-  });
+// ROB-01: transient GitHub API failures (429, 5xx, secondary rate limits, network
+// errors) are retried with exponential backoff and jitter, honoring Retry-After.
+const API_MAX_ATTEMPTS = 4;
+const API_BASE_RETRY_DELAY_MS = 500;
+const API_MAX_RETRY_DELAY_MS = 30000;
+
+function sleep(ms) {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function apiJson(fetchImpl, token, apiUrl, route, options = {}) {
-  const response = await apiFetch(fetchImpl, token, apiUrl, route, options);
+// Reads a header from a real Response (headers.get) or a plain test mock (headers object).
+function headerValue(response, name) {
+  const headers = response && response.headers;
+  if (!headers) return undefined;
+  if (typeof headers.get === 'function') return headers.get(name);
+  return headers[name.toLowerCase()];
+}
+
+// Retry-After may be a delta-seconds value or an HTTP date; returns milliseconds or null.
+function parseRetryAfterHeader(value) {
+  if (value === undefined || value === null) return null;
+  const trimmed = String(value).trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  const dateMs = Date.parse(trimmed);
+  if (Number.isNaN(dateMs)) return null;
+  return Math.max(0, dateMs - Date.now());
+}
+
+function isRetriableStatus(status, response) {
+  if (status === 429 || status >= 500) return true;
+  // 403 with a Retry-After header is GitHub's secondary-rate-limit signal.
+  return status === 403 && parseRetryAfterHeader(headerValue(response, 'retry-after')) !== null;
+}
+
+function retryDelayMs(attempt, response, random) {
+  const fromHeader = parseRetryAfterHeader(headerValue(response, 'retry-after'));
+  if (fromHeader !== null) return Math.min(fromHeader, API_MAX_RETRY_DELAY_MS);
+  const exponential = Math.min(API_BASE_RETRY_DELAY_MS * 2 ** attempt, API_MAX_RETRY_DELAY_MS);
+  return Math.floor(random() * exponential);
+}
+
+async function apiFetch(fetchImpl, token, apiUrl, route, options = {}, retryOptions = {}) {
+  const {
+    maxAttempts = API_MAX_ATTEMPTS,
+    sleep: sleepImpl = sleep,
+    random = Math.random
+  } = retryOptions;
+  const url = `${apiRoot(apiUrl)}${route}`;
+  const headers = buildHeaders(token, options.headers);
+  let lastError;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    let response;
+    try {
+      response = await fetchImpl(url, { ...options, headers });
+    } catch (error) {
+      lastError = error;
+      if (attempt + 1 >= maxAttempts) break;
+      await sleepImpl(retryDelayMs(attempt, null, random));
+      continue;
+    }
+    if (isRetriableStatus(response.status, response) && attempt + 1 < maxAttempts) {
+      if (typeof response.text === 'function') await response.text().catch(() => {});
+      await sleepImpl(retryDelayMs(attempt, response, random));
+      continue;
+    }
+    return response;
+  }
+  throw lastError;
+}
+
+async function apiJson(fetchImpl, token, apiUrl, route, options = {}, retryOptions = {}) {
+  const response = await apiFetch(fetchImpl, token, apiUrl, route, options, retryOptions);
   const text = await response.text();
   let payload = null;
   if (text) {
@@ -910,8 +974,11 @@ if (require.main === module) {
 }
 
 module.exports = {
+  API_MAX_ATTEMPTS,
   analyzeComment: analyzeCommentFull,
   analyzeCommentWithTimeout,
+  apiFetch,
+  apiJson,
   apiRoot,
   buildReport,
   checkIssueCommentPermission,
@@ -922,6 +989,7 @@ module.exports = {
   extractSnippet,
   fetchIssueComments,
   hasAlreadyModerated,
+  isRetriableStatus,
   isTrustedAuthor,
   issueNumberFromComment,
   linkHosts,
@@ -932,7 +1000,9 @@ module.exports = {
   normalizeSeverity,
   parseAssociations,
   parseCustomRules,
+  parseRetryAfterHeader,
   parseScanTimeout,
+  retryDelayMs,
   detectReDoSRisk,
   isReDoSRisky,
   scanText,
