@@ -27,6 +27,7 @@ const {
   loadBundledRules,
   loadRepoConfig,
   compileRules,
+  mergeRules,
   parseScanTimeout,
   parseAssociations,
   parsePositiveInt,
@@ -212,22 +213,40 @@ async function main({
   const ownerFilter = (getInput('owner', env) || trimStr(repoConfig.settings.owner)).toLowerCase();
   const dryRun = String(getInput('dry-run', env) || '').toLowerCase() === 'true';
   const customTemplate = getInput('comment-template', env) || trimStr(repoConfig.settings['comment-template']);
+  const localRulesOnlyInput = getInput('local-rules-only', env)
+    || (typeof repoConfig.settings['local-rules-only'] === 'boolean'
+      ? String(repoConfig.settings['local-rules-only'])
+      : trimStr(repoConfig.settings['local-rules-only']));
+  const localRulesOnlyValue = localRulesOnlyInput.toLowerCase();
+  if (localRulesOnlyValue && !['true', 'false'].includes(localRulesOnlyValue)) {
+    throw new Error('local-rules-only must be true or false.');
+  }
+  const localRulesOnly = localRulesOnlyValue === 'true';
 
-  const customRules = [
+  const actionRules = localRulesOnly ? [] : [
     ...parseCustomRules(getInput('rules', env)),
-    ...decodeBase64Rules(getInput('rules-base64', env)),
-    ...repoConfig.rules
+    ...decodeBase64Rules(getInput('rules-base64', env))
   ];
-  const bundledRules = loadBundledRules(rulesDir)
+  const customRules = [...actionRules, ...repoConfig.rules];
+  const bundledRules = localRulesOnly ? [] : loadBundledRules(rulesDir)
     .filter((rule) => !disabledRules.includes(rule.id));
-  const rules = [...customRules, ...bundledRules];
+  const rules = localRulesOnly ? repoConfig.rules : mergeRules(customRules, bundledRules);
+  const skipped = { scanned: 0, flagged: 0, moderated: 0, action, severity, level: 'low', hits: 0 };
+
+  if (rules.length === 0) {
+    const guidance = localRulesOnly
+      ? 'Add local rules in .github/comment-guard.json or set local-rules-only to false to re-enable bundled rules.'
+      : 'Add rules to .github/comment-guard.json or restore the bundled rules directory.';
+    log(`[comment-guard] no rules are currently enabled; skipping comment scans. ${guidance}\n`);
+    writeOutputs(skipped, env);
+    return;
+  }
 
   if ((action !== 'flag' || (scanTimeoutAction === 'delete' && !dryRun)) && !token) {
     throw new Error(`Set the token input to a GitHub token for the configured moderation and scan-timeout actions.`);
   }
 
   const apiUrl = getInput('api-url', env) || trimStr(env.GITHUB_API_URL) || 'https://api.github.com';
-  const skipped = { scanned: 0, flagged: 0, moderated: 0, action, severity, level: 'low', hits: 0 };
 
   if (ownerFilter && repo.split('/')[0].toLowerCase() !== ownerFilter) {
     log(`[comment-guard] repo owner "${repo.split('/')[0]}" does not match owner filter "${ownerFilter}"; nothing to do.\n`);
@@ -452,6 +471,7 @@ module.exports = {
   buildReport,
   cleanupModerationReplyForDeletedComment,
   compileRules,
+  mergeRules,
   decodeBase64Rules,
   deleteIssueComment,
   extractSnippet,

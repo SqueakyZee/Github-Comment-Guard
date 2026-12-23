@@ -26,6 +26,10 @@ inputs:
     description: "Optional base64-encoded JSON rules (array or object with rules array). ReDoS-risky patterns are rejected and fail the run."
     required: false
     default: ""
+  local-rules-only:
+    description: "Use only rules from .github/comment-guard.json, ignoring action-provided and bundled rules."
+    required: false
+    default: "false"
   comment-template:
     description: "Optional custom markdown template for posted moderation comments"
     required: false

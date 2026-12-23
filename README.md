@@ -161,6 +161,7 @@ This mode is useful for catching comments that existed before the workflow was a
 | `severity`             | `medium`                    | Minimum severity to act upon: `low`, `medium`, `high`.                                                                                                                     |
 | `rules`                | empty                       | Optional JSON rules (array or `{ "rules": [...] }`). Added to bundled rules.                                                                                               |
 | `rules-base64`         | empty                       | Optional base64-encoded JSON rules (same formats).                                                                                                                         |
+| `local-rules-only`     | `false`                     | When `true`, use only rules in `.github/comment-guard.json`; ignore `rules`, `rules-base64`, and all bundled rules. If no valid local rules exist, scans are skipped with a message. |
 | `comment-template`     | empty                       | Custom markdown template for moderation comments. Supports `{{author}}`, `{{repo}}`, `{{commentUrl}}`, `{{level}}`, `{{score}}`, `{{hits}}`, `{{title}}`, `{{authorUrl}}`. |
 | `owner`                | empty                       | Only run when repo owner matches this value.                                                                                                                               |
 | `max-comments`         | `100`                       | Max recent comments to scan in sweep mode (1-1000).                                                                                                                        |
@@ -219,7 +220,16 @@ with:
   disable-rules: "obvious-promotion-spam,link-spam"
 ```
 
-Custom rules (provided via `rules` or `rules-base64` inputs) are **always** added after the disable filter runs, so they are never affected by the `disable-rules` list and will always execute.
+Custom rules are applied after the disable filter. A custom rule with the same ID as a bundled rule replaces it. To disable all bundled and action-provided rules while retaining only repository-local rules, set `local-rules-only: true`.
+
+For example, configure local rules in `.github/comment-guard.json` and pass this action input:
+
+```yaml
+with:
+  local-rules-only: true
+```
+
+When enabled, action-provided `rules` and `rules-base64` are ignored. If the local config is missing or contains no valid rules, the action logs that no rules are enabled and writes zero scan results without fetching comments.
 
 For a complete list of all bundled rule IDs and descriptions, see the [bundled-rules.md](./bundled-rules.md) reference file.
 

@@ -109,8 +109,8 @@ with:
 **How it works:**
 1. All bundled rules are loaded
 2. Rules whose `id` appears in the `disable-rules` list are **removed** from the active rule set
-3. Any custom rules (via `rules` or `rules-base64` inputs) are **added after** the filter, so they always run
-4. Rule filtering is by **exact ID match** — if a custom rule shares an ID with a bundled rule, the bundled rule is removed and the custom rule takes its place
+3. Custom rules (from action inputs and `.github/comment-guard.json`) are merged after filtering
+4. Matching is by exact ID: a custom rule replaces a bundled rule with the same ID; when multiple custom definitions share an ID, the later definition wins, so repository-local config overrides action inputs
 
 ---
 
@@ -122,7 +122,9 @@ Custom rules can be provided as:
 2. **JSON wrapper**: `rules: {rules: [{...}]}`
 3. **Base64-encoded**: `rules-base64: <base64-encoded JSON>`
 
-Custom rules are **always** added after bundled rules are filtered, so they take precedence and cannot be disabled by the `disable-rules` list.
+Custom rules are applied after bundled rules are filtered, so they take precedence and cannot be disabled by the `disable-rules` list. A custom rule with the same ID replaces the bundled rule.
+
+Set the action input `local-rules-only: true` to ignore bundled rules and the action inputs `rules` and `rules-base64`. Only rules from `.github/comment-guard.json` are used. If that file has no valid rules, the action reports that no rules are enabled and skips scanning.
 
 ---
 

@@ -36,6 +36,11 @@ on:
         options:
           - review
           - delete
+      local-rules-only:
+        description: "Use only rules from .github/comment-guard.json"
+        required: true
+        default: false
+        type: boolean
       trusted-associations:
         description: "Comma-separated list of trusted associations (e.g., OWNER, MEMBER, COLLABORATOR)"
         required: false
@@ -87,6 +92,7 @@ jobs:
           action: ${{ inputs.action || '' }}
           severity: ${{ inputs.severity || '' }}
           scan-timeout-action: ${{ inputs.scan-timeout-action || 'review' }}
+          local-rules-only: ${{ inputs.local-rules-only || 'false' }}
           trusted-associations: ${{ inputs.trusted-associations || 'OWNER,MEMBER,COLLABORATOR' }}
           max-reported-hits: ${{ inputs.max-reported-hits || '20' }}
           proximity-window: ${{ inputs.proximity-window || '150' }}

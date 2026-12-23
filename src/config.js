@@ -184,7 +184,20 @@ function loadRepoConfig(repoPath = process.cwd(), log = () => {}) {
 }
 
 function compileRules(customRules = [], rulesDir) {
-  return [...customRules, ...loadBundledRules(rulesDir)];
+  return mergeRules(customRules, loadBundledRules(rulesDir));
+}
+
+function mergeRules(customRules = [], bundledRules = []) {
+  const customById = new Map();
+  for (const rule of customRules) customById.set(rule.id, rule);
+  const rules = [...customById.values()];
+  const seenIds = new Set(customById.keys());
+  for (const rule of bundledRules) {
+    if (seenIds.has(rule.id)) continue;
+    seenIds.add(rule.id);
+    rules.push(rule);
+  }
+  return rules;
 }
 
 function parseScanTimeout(value) {
@@ -238,6 +251,7 @@ module.exports = {
   loadBundledRules,
   loadRepoConfig,
   compileRules,
+  mergeRules,
   parseScanTimeout,
   parseAssociations,
   parsePositiveInt,

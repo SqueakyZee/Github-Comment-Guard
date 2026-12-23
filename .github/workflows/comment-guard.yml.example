@@ -36,6 +36,11 @@ on:
         options:
           - review
           - delete
+      local-rules-only:
+        description: "Use only rules from .github/comment-guard.json"
+        required: true
+        default: false
+        type: boolean
       max-reported-hits:
         description: "Maximum number of rule hits reported per comment (1-1000)"
         required: false
@@ -80,6 +85,7 @@ jobs:
           action: ${{ inputs.action || 'comment' }}
           severity: ${{ inputs.severity || 'medium' }}
           scan-timeout-action: ${{ inputs.scan-timeout-action || 'review' }}
+          local-rules-only: ${{ inputs.local-rules-only || 'false' }}
           max-reported-hits: ${{ inputs.max-reported-hits || '20' }}
           proximity-window: ${{ inputs.proximity-window || '150' }}
           comment-age-hours: ${{ inputs.comment-age-hours || '720' }}

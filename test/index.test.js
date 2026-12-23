@@ -24,6 +24,7 @@ const {
   loadBundledRules,
   loadRepoConfig,
   main,
+  mergeRules,
   normalizeSeverity,
   parseAssociations,
   parseCustomRules,
@@ -38,7 +39,7 @@ const {
 } = require('../src/index.js');
 const { normalizeText } = require('../src/normalize.js');
 
-async function runAction({ env = {}, event, response, fetchImpl, scanCommentImpl, log = () => {} } = {}) {
+async function runAction({ env = {}, event, response, fetchImpl, scanCommentImpl, rulesDir, log = () => {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'comment-guard-'));
   const eventPath = path.join(dir, 'event.json');
   const outputPath = path.join(dir, 'output.txt');
@@ -65,6 +66,7 @@ async function runAction({ env = {}, event, response, fetchImpl, scanCommentImpl
     },
     fetchImpl: finalFetch,
     scanCommentImpl,
+    rulesDir,
     log
   });
 
@@ -111,6 +113,79 @@ test('compiled rules combine custom rules with bundled defaults and keep separat
   const bundled = loadBundledRules();
   assert.ok(bundled.some((r) => r.id === 'hate-speech'));
   assert.ok(bundled.some((r) => r.id === 'crypto-scam'));
+});
+
+test('custom rule IDs replace bundled rules and later custom definitions win', () => {
+  const bundled = [{ id: 'shared', severity: 'high', patterns: [] }, { id: 'bundled-only', severity: 'low', patterns: [] }];
+  const custom = [
+    { id: 'shared', severity: 'medium', patterns: [] },
+    { id: 'shared', severity: 'low', patterns: [] }
+  ];
+  const merged = mergeRules(custom, bundled);
+  assert.deepStrictEqual(merged.map((rule) => [rule.id, rule.severity]), [['shared', 'low'], ['bundled-only', 'low']]);
+});
+
+test('same-ID custom rules fully replace bundled rule patterns and severity', async () => {
+  const bundleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-bundle-'));
+  fs.writeFileSync(path.join(bundleDir, 'rules.json'), JSON.stringify([
+    { id: 'shared-rule', severity: 'high', patterns: ['override-target'] }
+  ]));
+  const { outputs } = await runAction({
+    env: {
+      INPUT_ACTION: 'flag',
+      INPUT_SEVERITY: 'high',
+      INPUT_RULES: JSON.stringify([{ id: 'shared-rule', severity: 'low', patterns: ['override-target'] }])
+    },
+    event: commentEvent('override-target'),
+    rulesDir: bundleDir
+  });
+  assert.strictEqual(outputs.flagged, '0');
+  assert.strictEqual(outputs.hits, '0');
+});
+
+test('local-rules-only ignores bundled and action rules but uses repository-local rules', async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-local-rules-'));
+  fs.mkdirSync(path.join(workspace, '.github'), { recursive: true });
+  fs.writeFileSync(path.join(workspace, '.github', 'comment-guard.json'), JSON.stringify({
+    rules: [{ id: 'repo-local', severity: 'high', patterns: ['local-trigger'] }]
+  }));
+  const commonEnv = {
+    GITHUB_WORKSPACE: workspace,
+    INPUT_ACTION: 'flag',
+    INPUT_SEVERITY: 'high',
+    'INPUT_LOCAL-RULES-ONLY': 'true',
+    INPUT_RULES: 'intentionally ignored invalid JSON'
+  };
+  const externalOnly = await runAction({ env: commonEnv, event: commentEvent('external-trigger') });
+  assert.strictEqual(externalOnly.outputs.scanned, '1');
+  assert.strictEqual(externalOnly.outputs.flagged, '0');
+  const local = await runAction({ env: commonEnv, event: commentEvent('local-trigger') });
+  assert.strictEqual(local.outputs.flagged, '1');
+  assert.strictEqual(local.outputs.hits, '1');
+});
+
+test('local-rules-only with no valid local rules reports and skips without API calls', async () => {
+  const logs = [];
+  const { calls, outputs } = await runAction({
+    env: {
+      INPUT_ACTION: 'comment',
+      'INPUT_LOCAL-RULES-ONLY': 'true',
+      INPUT_RULES: 'ignored malformed JSON'
+    },
+    event: commentEvent('anything'),
+    log: (line) => logs.push(line)
+  });
+  assert.strictEqual(outputs.scanned, '0');
+  assert.strictEqual(outputs.flagged, '0');
+  assert.strictEqual(calls.length, 0);
+  assert.ok(logs.some((line) => line.includes('no rules are currently enabled')));
+});
+
+test('local-rules-only accepts only boolean input values', async () => {
+  await assert.rejects(runAction({
+    env: { 'INPUT_LOCAL-RULES-ONLY': 'sometimes' },
+    event: commentEvent('anything')
+  }), /local-rules-only must be true or false/);
 });
 
 test('analysis matches configured patterns case-insensitively', () => {
