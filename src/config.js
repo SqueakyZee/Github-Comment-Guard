@@ -133,10 +133,27 @@ function compileRuleItem(item, index, source, { strict = true, log = () => {} } 
     return null;
   }
 
+  const scoreWeight = item.scoreWeight === undefined ? undefined : item.scoreWeight;
+  if (scoreWeight !== undefined && (!Number.isInteger(scoreWeight) || scoreWeight < 0 || scoreWeight > 6)) {
+    const msg = `${source} rule ${index + 1} scoreWeight must be a whole number from 0 to 6.`;
+    if (strict) throw new Error(msg);
+    log(`[comment-guard] warning: ${msg}\n`);
+    return null;
+  }
+  const ignoreNegatedMatches = item.ignoreNegatedMatches === undefined ? false : item.ignoreNegatedMatches;
+  if (typeof ignoreNegatedMatches !== 'boolean') {
+    const msg = `${source} rule ${index + 1} ignoreNegatedMatches must be true or false.`;
+    if (strict) throw new Error(msg);
+    log(`[comment-guard] warning: ${msg}\n`);
+    return null;
+  }
+
   return {
     id: trimStr(item.id) || `rule-${index + 1}`,
     description: trimStr(item.description) || trimStr(item.id) || `Rule ${index + 1}`,
     severity: normalizedSeverity,
+    scoreWeight,
+    ignoreNegatedMatches,
     patterns,
     exclusions: exclusionsInput.map((word) => word.trim().toLocaleLowerCase('en-US'))
   };

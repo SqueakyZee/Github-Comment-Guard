@@ -13,21 +13,18 @@ const WARNING_PATTERNS = [
   /\bmalicious\b/i,
   /\bunsafe\b/i,
   /\bnot\s+recommended\b/i,
-  /\buse\s+at\s+your\s+own\s+risk\b/i
+  /\buse\s+at\s+your\s+own\s+risk\b/i,
+  /\b(?:never|do\s+not|don't|should\s+not|shouldn't|must\s+not|mustn't|avoid)\s+(?:run|execute|do|copy|type)\b/i
 ];
 
 const EXECUTION_PATTERNS = [
   /\brun\s+(this|the|following)\b/i,
   /\bexecute\b/i,
+  /\bdo\s+(this|the|following)\b/i,
   /\bcopy\s+(and|&)\s+paste\b/i,
   /\btype\s+(this|the|following)\b/i,
   /\bcommand\s+to\s+run\b/i,
-  /\bterminal\b/i,
-  /\bshell\b/i,
-  /\bpowershell\b/i,
-  /\bbash\b/i,
-  /\bcmd\.exe\b/i,
-  /\bin\s+your\s+console\b/i
+  /\b(?:in|from)\s+your\s+(?:terminal|shell|powershell|bash|console)\b/i
 ];
 
 // Indicator terms that commonly appear in security discussions rather than
@@ -53,6 +50,14 @@ const DISCUSSION_INDICATORS = [
   /\bloader\b/i
 ];
 
+const DISCUSSION_CUES = [
+  /\b(?:security|incident|malware|phishing|ransomware|vulnerability)\s+(?:analysis|report|research|advisory|detection|prevention|mitigation|remediation)\b/i,
+  /\b(?:detected|identified|blocked|removed|patched|mitigated|reported)\b/i,
+  /\b(?:false\s+positive|proof[- ]of[- ]concept|CVE-\d{4}-\d+|for\s+research|educational)\b/i,
+  /\b(?:patch\s+release|security\s+fix|incident\s+response|forensics|indicators?\s+of\s+compromise|IOC)\b/i,
+  /\b(?:reported\s+to|fixed\s+in|resolved\s+by|mitigation\s+is)\b/i
+];
+
 function findMatches(text, patterns) {
   const matches = [];
   for (const re of patterns) {
@@ -69,11 +74,17 @@ function findMatches(text, patterns) {
   return matches;
 }
 
+function isNegatedInstruction(text, instruction) {
+  const prefix = text.slice(Math.max(0, instruction.index - 60), instruction.index);
+  return /\b(?:never|do\s+not|don't|should\s+not|shouldn't|must\s+not|mustn't|avoid)\b[^.!?;\n]{0,40}$/i.test(prefix);
+}
+
 function analyzeContext(content, hits, proximityWindow = 150) {
   const text = String(content || '');
   const warnings = findMatches(text, WARNING_PATTERNS);
-  const instructions = findMatches(text, EXECUTION_PATTERNS);
+  const instructions = findMatches(text, EXECUTION_PATTERNS).filter((instruction) => !isNegatedInstruction(text, instruction));
   const indicators = findMatches(text, DISCUSSION_INDICATORS);
+  const discussionCues = findMatches(text, DISCUSSION_CUES);
 
   const signals = [];
 
@@ -103,12 +114,19 @@ function analyzeContext(content, hits, proximityWindow = 150) {
       Math.abs(i.index - hit.index) < proximityWindow ||
       Math.abs((i.index + i.length) - (hit.index + hit.length)) < proximityWindow
     );
+    const nearDiscussion = discussionCues.some(cue =>
+      Math.abs(cue.index - hit.index) < proximityWindow ||
+      Math.abs((cue.index + cue.length) - (hit.index + hit.length)) < proximityWindow
+    );
 
     if (nearWarning) {
       signals.push({ type: 'hit-near-warning', rule: hit.rule, index: hit.index });
     }
     if (nearInstruction) {
       signals.push({ type: 'hit-near-instruction', rule: hit.rule, index: hit.index });
+    }
+    if (nearDiscussion) {
+      signals.push({ type: 'hit-near-discussion', rule: hit.rule, index: hit.index });
     }
   }
 
@@ -117,7 +135,8 @@ function analyzeContext(content, hits, proximityWindow = 150) {
     summary: {
       warnings: warnings.length,
       instructions: instructions.length,
-      indicators: indicators.length
+      indicators: indicators.length,
+      discussionCues: discussionCues.length
     }
   };
 }

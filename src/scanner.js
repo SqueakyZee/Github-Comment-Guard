@@ -46,6 +46,12 @@ function isExcludedWord(text, index, length, exclusions) {
   return exclusions.includes(text.slice(start, end).toLocaleLowerCase('en-US'));
 }
 
+function isNegatedMatch(text, index) {
+  const prefix = text.slice(Math.max(0, index - 80), index);
+  const clause = prefix.slice(Math.max(prefix.lastIndexOf('.'), prefix.lastIndexOf('!'), prefix.lastIndexOf('?'), prefix.lastIndexOf(';'), prefix.lastIndexOf('\n')) + 1);
+  return /\b(?:never(?:\s+ever)?|do\s+not|don't|does\s+not|doesn't|should\s+not|shouldn't|must\s+not|mustn't|cannot|can't|avoid|not)\s*$/i.test(clause);
+}
+
 // Runs every rule against one piece of text.
 function scanText(content, rules, maxReportedHits = 20) {
   const text = String(content || '');
@@ -61,10 +67,15 @@ function scanText(content, rules, maxReportedHits = 20) {
             if (pattern.lastIndex === match.index) pattern.lastIndex += 1;
             continue;
           }
+          if (rule.ignoreNegatedMatches && isNegatedMatch(text, match.index)) {
+            if (pattern.lastIndex === match.index) pattern.lastIndex += 1;
+            continue;
+          }
           hits.push({
             rule: rule.id,
             description: rule.description,
             severity: rule.severity,
+            scoreWeight: rule.scoreWeight,
             index: match.index,
             length: match[0].length,
             snippet: extractSnippet(text, match.index, match[0].length)

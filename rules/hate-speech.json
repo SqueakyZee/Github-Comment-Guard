@@ -4,6 +4,7 @@
       "id": "hate-speech",
       "description": "Hate speech and targeted violent hate content",
       "severity": "high",
+      "ignoreNegatedMatches": true,
       "patterns": [
         "kill\\s+(all\\s+)?(jews|muslims|blacks|whites|gays|trans)",
         "gas\\s+the\\s+(jews|muslims)",
@@ -35,7 +36,8 @@
     {
       "id": "high-fp-hate-terms",
       "description": "Potentially high false-positive isolated terms and ambiguous language",
-      "severity": "medium",
+      "severity": "low",
+      "scoreWeight": 1,
       "patterns": [
         "subhuman",
         "vermin",

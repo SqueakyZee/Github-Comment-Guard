@@ -15,6 +15,8 @@ class ScanWorkerPool {
       id: rule.id,
       description: rule.description,
       severity: rule.severity,
+      scoreWeight: rule.scoreWeight,
+      ignoreNegatedMatches: rule.ignoreNegatedMatches,
       patterns: rule.patterns.map((p) => ({ source: p.source, flags: p.flags }))
     }));
     this.maxReportedHits = maxReportedHits;

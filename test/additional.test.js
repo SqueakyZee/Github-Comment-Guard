@@ -81,6 +81,14 @@ test('extractSnippet/linkHosts/spamSignals detect useful signals', () => {
   assert.ok(signals.length > 0);
 });
 
+test('spam heuristics catch repeated URLs and mass mentions conservatively', () => {
+  assert.ok(spamSignals('https://example.com/x https://example.com/x').every((signal) => !signal.startsWith('same link repeated')));
+  assert.ok(spamSignals('https://example.com/x https://example.com/x https://example.com/x')
+    .some((signal) => signal.startsWith('same link repeated')));
+  const mentions = Array.from({ length: 8 }, (_, index) => `@user${index}`).join(' ');
+  assert.ok(spamSignals(mentions).some((signal) => signal.startsWith('many distinct mentions')));
+});
+
 test('loadRepoConfig reads .github/comment-guard.json settings and rules', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-config-'));
   fs.mkdirSync(path.join(dir, '.github'), { recursive: true });

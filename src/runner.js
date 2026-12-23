@@ -103,6 +103,8 @@ async function analyzeCommentWithTimeout(content, rules, timeoutMs = DEFAULT_SCA
     id: rule.id,
     description: rule.description,
     severity: rule.severity,
+    scoreWeight: rule.scoreWeight,
+    ignoreNegatedMatches: rule.ignoreNegatedMatches,
     patterns: rule.patterns.map((pattern) => ({ source: pattern.source, flags: pattern.flags }))
   }));
 

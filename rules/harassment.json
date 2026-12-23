@@ -5,7 +5,6 @@
       "description": "Phishing, credential theft, or fake login pages",
       "severity": "high",
       "patterns": [
-        "phishing",
         "credential\\s*(stealer|harvester|stuffing)",
         "password\\s*(stealer|grabber|cracker)",
         "account\\s*(stealer|grabber|hacker)",
@@ -58,6 +57,7 @@
       "id": "severe-harassment",
       "description": "Severe harassment, threats, or doxxing",
       "severity": "high",
+      "ignoreNegatedMatches": true,
       "patterns": [
         "i\\s+will\\s+(kill|murder|hurt|harm|rape)\\s+(you|u|him|her|them)",
         "kill\\s+yourself",

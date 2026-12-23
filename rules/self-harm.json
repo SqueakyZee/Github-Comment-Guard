@@ -4,6 +4,7 @@
       "id": "self-harm-encouragement",
       "description": "Encouragement of, or incitement to, suicide or self-harm",
       "severity": "high",
+      "ignoreNegatedMatches": true,
       "patterns": [
         "kill\\s+yourself",
         "commit\\s+suicide",
@@ -30,6 +31,7 @@
       "id": "self-harm-explicit",
       "description": "Explicit description of self-harm methods",
       "severity": "high",
+      "ignoreNegatedMatches": true,
       "patterns": [
         "slit\\s+(her|his|their)\\s+(wrists|throat)",
         "cut\\s+(her|his|their)\\s+(wrists|throat)",
@@ -42,7 +44,8 @@
     {
       "id": "high-fp-self-harm-terms",
       "description": "Potentially high false-positive terms common in support, recovery, and prevention discussions",
-      "severity": "medium",
+      "severity": "low",
+      "scoreWeight": 1,
       "patterns": [
         "self-?harm(ing|ed|er)?",
         "suicide\\s+(note|attempt|watch)"

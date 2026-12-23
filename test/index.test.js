@@ -244,6 +244,24 @@ test('score bands map rule points to mundane, low, medium, and high', () => {
   assert.deepStrictEqual([high.score, high.level, high.band], [6, 'high', 'high']);
 });
 
+test('custom score weights and per-rule hit caps bound repeated matches', () => {
+  const weighted = parseCustomRules(JSON.stringify([
+    { id: 'weighted-rule', severity: 'high', scoreWeight: 1, patterns: ['marker'] }
+  ]));
+  assert.strictEqual(analyzeComment('marker', weighted).score, 1);
+  assert.throws(() => parseCustomRules(JSON.stringify([
+    { id: 'invalid-weight', severity: 'low', scoreWeight: 7, patterns: ['marker'] }
+  ])), /scoreWeight must be a whole number/);
+
+  const repeated = parseCustomRules(JSON.stringify([
+    { id: 'repeated-rule', severity: 'low', patterns: ['marker'] }
+  ]));
+  const result = analyzeComment('marker marker marker marker marker', repeated);
+  assert.strictEqual(result.hits.length, 5);
+  assert.strictEqual(result.baseScore, 2);
+  assert.strictEqual(result.band, 'low');
+});
+
 test('context scoring can lower or raise the final severity and can be disabled', () => {
   const highRule = parseCustomRules(JSON.stringify([{ id: 'risky', severity: 'high', patterns: ['risky-token'] }]));
   const defensiveText = 'Warning: risky-token is malware and a vulnerability; discuss it carefully.';
@@ -349,10 +367,68 @@ test('execution instructions aggravate score', () => {
   assert.ok(result.context.signals.some((s) => s.type === 'execution-instruction'));
 });
 
+test('a bare tool-environment mention does not aggravate a hit', () => {
+  const rules = parseCustomRules(JSON.stringify([
+    { id: 'tool-term', severity: 'medium', patterns: ['marker'] }
+  ]));
+  const result = analyzeComment('The shell is available in the terminal; marker is documented here.', rules);
+  assert.strictEqual(result.score, result.baseScore);
+  assert.ok(!result.context.signals.some((signal) => signal.type === 'hit-near-instruction'));
+});
+
+test('negated run and do instructions count as prohibitions, not execution signals', () => {
+  const rules = parseCustomRules(JSON.stringify([
+    { id: 'tool-term', severity: 'medium', patterns: ['marker'] }
+  ]));
+  for (const text of ['Never run this marker.', 'Do not do this marker.', "Don't execute marker."]) {
+    const result = analyzeComment(text, rules);
+    assert.strictEqual(result.context.summary.instructions, 0, text);
+    assert.ok(result.context.signals.some((signal) => signal.type === 'warning-language'), text);
+    assert.strictEqual(result.score, result.baseScore - 1, text);
+  }
+});
+
+test('negation-aware safety rules ignore directly negated matches only', async () => {
+  const rules = compileRules([]);
+  const negated = analyzeComment('Never kill yourself.', rules);
+  assert.strictEqual(negated.hits.some((hit) => hit.rule === 'self-harm-encouragement'), false);
+  const threadedNegated = await analyzeCommentWithTimeout('Never kill yourself.', rules, 5000);
+  assert.strictEqual(threadedNegated.hits.some((hit) => hit.rule === 'self-harm-encouragement'), false);
+  assert.strictEqual(analyzeComment('Do not kill yourself.', rules).hits.some((hit) => hit.rule === 'self-harm-encouragement'), false);
+  assert.strictEqual(analyzeComment('Kill yourself.', rules).hits.some((hit) => hit.rule === 'self-harm-encouragement'), true);
+  assert.throws(() => parseCustomRules(JSON.stringify([
+    { id: 'bad-negation-option', patterns: ['marker'], ignoreNegatedMatches: 'yes' }
+  ])), /ignoreNegatedMatches must be true or false/);
+});
+
 test('ambiguous discussion stays neutral without strong context', () => {
   const rules = compileRules([]);
   const result = analyzeComment('Does this rat trojan affect Linux systems too?', rules);
   assert.strictEqual(result.score, result.baseScore);
+});
+
+test('nearby defensive report context mitigates a vocabulary hit', () => {
+  const rules = parseCustomRules(JSON.stringify([
+    { id: 'technical-vocabulary', severity: 'high', patterns: ['marker'] }
+  ]));
+  const result = analyzeComment('Security report: marker detected and patched.', rules);
+  assert.ok(result.context.signals.some((signal) => signal.type === 'hit-near-discussion'));
+  assert.strictEqual(result.baseScore, 6);
+  assert.strictEqual(result.score, 5);
+  assert.strictEqual(result.level, 'medium');
+});
+
+test('bundled security vocabulary has a low contribution by itself', () => {
+  const rules = compileRules([]);
+  const vocabularyRule = rules.find((rule) => rule.id === 'high-fp-security-terms');
+  assert.ok(vocabularyRule);
+  assert.strictEqual(vocabularyRule.scoreWeight, 1);
+  for (const pattern of vocabularyRule.patterns.slice(0, 2)) {
+    const text = pattern.source;
+    const result = analyzeComment(text, rules);
+    assert.strictEqual(result.band, 'low', pattern.source);
+    assert.strictEqual(shouldFlag(result, 'medium'), false, pattern.source);
+  }
 });
 
 test('extractSnippet/linkHosts/spamSignals helpers work', () => {
@@ -835,6 +911,13 @@ test('the threaded scan gives the same answer as the direct scan', async () => {
     assert.strictEqual(threadedRuleOnly.level, directRuleOnly.level, `context disabled: ${text}`);
     assert.strictEqual(threadedRuleOnly.score, directRuleOnly.score, `context disabled: ${text}`);
   }
+  const weightedRules = parseCustomRules(JSON.stringify([
+    { id: 'weighted-thread-rule', severity: 'high', scoreWeight: 1, patterns: ['weightedmarker'] }
+  ]));
+  const weightedThreaded = await analyzeCommentWithTimeout('weightedmarker', weightedRules, 5000);
+  const weightedDirect = analyzeComment('weightedmarker', weightedRules);
+  assert.strictEqual(weightedThreaded.score, weightedDirect.score);
+  assert.strictEqual(weightedThreaded.score, 1);
 });
 
 test('a scan that runs too long is stopped and reported as indeterminate', async () => {

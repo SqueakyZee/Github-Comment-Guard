@@ -21,7 +21,8 @@
     {
       "id": "high-fp-violent-extremism-terms",
       "description": "Potentially high false-positive terms common in news, safety, and educational discussion",
-      "severity": "medium",
+      "severity": "low",
+      "scoreWeight": 1,
       "patterns": [
         "\\b(?:ricin|cyanide|arsenic|cyanogen\\s+chloride|sarin|vx|novichok)\\b",
         "\\b(?:terrorist|terrorism|jihad|holy\\s+war)\\b",

@@ -142,9 +142,13 @@ Set the action input `local-rules-only: true` to ignore bundled rules and the ac
   "id": "rule-id",
   "description": "What this rule matches",
   "severity": "medium",  // "low", "medium", or "high"
+  "scoreWeight": 1,
+  "ignoreNegatedMatches": false,
   "patterns": ["regex-one", "regex-two"],
   "exclusions": ["allowed-complete-word"]
 }
 ```
 
-Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. The optional `exclusions` property is an array of complete words; matching is case-insensitive and suppresses a pattern hit only when the full surrounding word equals an entry. Each rule accepts up to 100 exclusions of at most 128 characters each. The 256 KiB JSON limit covers patterns and exclusions together. Invalid custom rule JSON, patterns, severities, or exclusions fail the run (so misconfiguration is visible).
+Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. The optional `exclusions` property is an array of complete words; matching is case-insensitive and suppresses a pattern hit only when the full surrounding word equals an entry. Each rule accepts up to 100 exclusions of at most 128 characters each. The optional `scoreWeight` is a whole number from 0 to 6 that overrides the default per-hit contribution. Scoring counts at most two hits per rule; independent rules still combine. The optional `ignoreNegatedMatches` boolean ignores a match directly preceded by a clear prohibition. The 256 KiB JSON limit covers all rule fields together. Invalid custom rule JSON, patterns, severities, score weights, exclusion lists, or negation settings fail the run (so misconfiguration is visible).
+
+Context scoring also recognizes nearby defensive or educational report language. It reduces the score modestly and is bounded; execution instructions can still increase the score. Treat these signals as supporting evidence rather than proof of intent.

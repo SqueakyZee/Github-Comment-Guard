@@ -209,6 +209,10 @@ Custom rule inputs are bounded to 256 KiB of JSON, 100 rules per source, 20 patt
 
 Rules may include an optional `exclusions` array of complete words. If a pattern matches inside one of those exact surrounding words, the match is ignored. Exclusions are case-insensitive and checked against the full Unicode letter/number/underscore word containing the match. Each rule accepts up to 100 exclusions of at most 128 characters each; the existing 256 KiB JSON limit also applies to the complete rule set, including exclusions.
 
+Rules may also set an optional integer `scoreWeight` from 0 to 6. It overrides the default score contribution for each hit from that rule. Scoring counts at most two hits per rule, so repeated matches from one rule cannot dominate a comment’s score; independent rules can still combine. Bundled rules for common technical vocabulary use low weights, while action-oriented detections retain their stronger default contributions.
+
+Rules may opt into `ignoreNegatedMatches: true` for direct harmful-action language. A match immediately preceded by a clear prohibition is ignored for those rules. This is a narrow text check, so it does not understand complex quotations or indirect phrasing.
+
 Bundled rules whose IDs begin with `high-fp-` collect potentially high false-positive terms into separately configurable rules. They stay enabled by default. Review or disable them individually with the `disable-rules` input if their matching behavior does not fit your community.
 
 ```json
@@ -216,12 +220,14 @@ Bundled rules whose IDs begin with `high-fp-` collect potentially high false-pos
   "id": "rule-id",
   "description": "What this rule matches",
   "severity": "medium",
+  "scoreWeight": 1,
+  "ignoreNegatedMatches": false,
   "patterns": ["regex-one", "regex-two"],
   "exclusions": ["allowed-complete-word"]
 }
 ```
 
-Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. Invalid custom rule JSON, patterns, severities, or exclusions fail the run (so misconfiguration is visible). Invalid repo config rules are skipped with a warning. Patterns that look like catastrophic-backtracking (ReDoS) vectors — for example nested quantifiers such as `(a+)+` or ambiguous alternation under an unbounded quantifier such as `(x|xx)+` — are rejected by the same gate: in strict sources (custom `rules` / `rules-base64`) the run fails with a `ReDoS risk` error, while in lenient sources (repo config and bundled rules) the offending rule is skipped with a warning.
+Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. Invalid custom rule JSON, patterns, severities, score weights, or exclusions fail the run (so misconfiguration is visible). Invalid repo config rules are skipped with a warning. Patterns that look like catastrophic-backtracking (ReDoS) vectors — for example nested quantifiers such as `(a+)+` or ambiguous alternation under an unbounded quantifier such as `(x|xx)+` — are rejected by the same gate: in strict sources (custom `rules` / `rules-base64`) the run fails with a `ReDoS risk` error, while in lenient sources (repo config and bundled rules) the offending rule is skipped with a warning.
 
 ### Disabling Bundled Rules
 
@@ -295,9 +301,9 @@ This repository's example workflow passes `action`/`severity` as empty strings f
 0. **Validate patterns**: User-supplied rule patterns are screened by a static ReDoS heuristic before compilation; catastrophic shapes are rejected (or skipped with a warning in lenient sources).
 1. **Scan**: Apply regex rules to the original comment.
 2. **Normalize & rescan**: Undo common PowerShell obfuscation tricks and rescan; newly revealed hits add an `evasion-detected` high-severity hit.
-3. **Heuristics**: Add low-severity spam signals (repetition, many distinct link hosts, mostly-uppercase text).
-4. **Context score**: When `context-scoring` is enabled, a nearby warning lowers score by 1 point (2 when paired with discussion indicators); nearby execution instructions add 2 points (1 with discussion indicators). Each adjustment is capped at 4 points.
-5. **Score bands**: Scores below 1 are mundane; 1-2.99 are low; 3-5.99 are medium; 6 or more are high. A mundane band is not flagged, even at the `low` threshold. With context scoring disabled, rule weights determine the band directly.
+3. **Heuristics**: Add low-severity spam signals for repeated terms, repeated identical links, many distinct link hosts, mass mentions, and mostly-uppercase text.
+4. **Context score**: When `context-scoring` is enabled, nearby warning or defensive/educational report language can lower the score modestly. Explicit instructions to run or enter commands can raise it; negated instructions such as prohibitions do not. A bare mention of a tool environment does not raise the score. Adjustments are bounded and counted per rule; these signals support review but do not establish intent by themselves. Rules can separately opt into ignoring matches directly preceded by a prohibition.
+5. **Score bands**: Scores below 1 are mundane; 1-2 are low; 3-5 are medium; 6 or more are high. At most two hits per rule contribute to the score. A mundane band is not flagged, even at the `low` threshold. With context scoring disabled, rule weights determine the band directly.
 6. **Decision**: Flag when the final severity band meets/exceeds the configured threshold.
 
 This is pattern-based moderation, not malware execution or a full content classifier. Tune rules as needed for your repository.
