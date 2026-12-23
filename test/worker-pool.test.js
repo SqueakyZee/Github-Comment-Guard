@@ -73,3 +73,18 @@ test('ScanWorkerPool handles timeouts by replacing workers', async () => {
   await slowPool.drain();
   await pool.drain();
 });
+
+test('ScanWorkerPool drain rejects active and queued scans instead of leaving them pending', async () => {
+  const slowRule = { id: 'slow', severity: 'high', patterns: [{ source: '(a+)+$', flags: 'gi' }] };
+  const pool = new ScanWorkerPool(path.join(__dirname, '..', 'src', 'scan-worker.js'), { size: 1, rules: [slowRule] });
+  const active = pool.scan('a'.repeat(25) + '!', 5000);
+  const queued = pool.scan('safe text', 5000);
+  const activeRejected = assert.rejects(active, /Pool is closed/);
+  const queuedRejected = assert.rejects(queued, /Pool is closed/);
+
+  await pool.drain();
+
+  await activeRejected;
+  await queuedRejected;
+  await assert.rejects(pool.scan('later', 1000), /Pool is closed/);
+});

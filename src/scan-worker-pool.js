@@ -139,7 +139,17 @@ class ScanWorkerPool {
   }
 
   async drain() {
+    if (this.closed) return;
     this.closed = true;
+    const closedError = new Error('Pool is closed');
+    for (const task of this.queue.splice(0)) task.reject(closedError);
+    for (const entry of this.workers) {
+      if (entry.reject) {
+        entry.reject(closedError);
+        entry.resolve = null;
+        entry.reject = null;
+      }
+    }
     const terminations = this.workers.map((w) => w.worker.terminate());
     await Promise.all(terminations);
   }
