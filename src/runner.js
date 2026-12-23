@@ -15,6 +15,7 @@ const { detectReDoSRisk, isReDoSRisky } = require('./regex-safety');
 const {
   VERSION,
   DEFAULT_SCAN_TIMEOUT_MS,
+  DEFAULT_TRUSTED_ASSOCIATIONS,
   MAX_COMMENTS_DEFAULT,
   MAX_REPORTED_HITS_DEFAULT,
   PROXIMITY_WINDOW_DEFAULT,
@@ -61,6 +62,13 @@ const {
 
 function isTrustedAuthor(comment, trusted) {
   return trusted.size > 0 && trusted.has(String(comment.author_association || '').toUpperCase());
+}
+
+function resolveSetting(name, settings, env, fallback = '') {
+  const configured = settings[name];
+  if (configured !== undefined && configured !== null && configured !== '') return String(configured);
+  const input = getInput(name, env);
+  return input || fallback;
 }
 
 function analyzeCommentFull(content, rules, maxReportedHits = 20, proximityWindow = 150, contextScoring = true) {
@@ -173,49 +181,40 @@ async function main({
   }
 
   const repoConfig = loadRepoConfig(env.GITHUB_WORKSPACE || process.cwd(), log);
-  const actionInput = getInput('action', env)
-    || trimStr(repoConfig.settings.action)
-    || (eventName ? 'comment' : 'flag');
+  const actionInput = String(resolveSetting('action', repoConfig.settings, env, 'flag'));
   const action = normalizeAction(actionInput);
   if (action !== actionInput.toLowerCase()) {
     throw new Error(`Unknown action "${actionInput}". Choose "flag", "comment", or "delete".`);
   }
 
-  const severityInput = getInput('severity', env) || trimStr(repoConfig.settings.severity) || 'medium';
+  const severityInput = String(resolveSetting('severity', repoConfig.settings, env, 'medium'));
   const severity = normalizeSeverity(severityInput);
   if (severity !== severityInput.toLowerCase()) {
     throw new Error(`Unknown severity "${severityInput}". Choose "low", "medium", or "high".`);
   }
 
-  const trusted = parseAssociations(getInput('trusted-associations', env) || repoConfig.settings['trusted-associations']);
-  const disabledRules = (getInput('disable-rules', env) || repoConfig.settings['disable-rules'] || '').toLowerCase().split(',').map((s) => s.trim()).filter((s) => s.length > 0);
-  const scanTimeoutMs = parseScanTimeout(getInput('scan-timeout-ms', env) || repoConfig.settings['scan-timeout-ms']);
-  const scanTimeoutAction = (getInput('scan-timeout-action', env) || trimStr(repoConfig.settings['scan-timeout-action']) || 'review').toLowerCase();
+  const trusted = parseAssociations(resolveSetting('trusted-associations', repoConfig.settings, env, DEFAULT_TRUSTED_ASSOCIATIONS));
+  const disabledRules = String(resolveSetting('disable-rules', repoConfig.settings, env, '')).toLowerCase().split(',').map((s) => s.trim()).filter((s) => s.length > 0);
+  const scanTimeoutMs = parseScanTimeout(resolveSetting('scan-timeout-ms', repoConfig.settings, env, DEFAULT_SCAN_TIMEOUT_MS));
+  const scanTimeoutAction = String(resolveSetting('scan-timeout-action', repoConfig.settings, env, 'review')).toLowerCase();
   if (!['review', 'delete'].includes(scanTimeoutAction)) {
     throw new Error(`Unknown scan-timeout-action "${scanTimeoutAction}". Choose "review" or "delete".`);
   }
-  const maxComments = parsePositiveInt(getInput('max-comments', env) || repoConfig.settings['max-comments'], MAX_COMMENTS_DEFAULT, 1, 1000);
-  const maxReportedHits = parsePositiveInt(getInput('max-reported-hits', env) || repoConfig.settings['max-reported-hits'], MAX_REPORTED_HITS_DEFAULT, 1, 1000);
-  const proximityWindow = parsePositiveInt(getInput('proximity-window', env) || repoConfig.settings['proximity-window'], PROXIMITY_WINDOW_DEFAULT, 1, 1000);
-  const contextScoringInput = getInput('context-scoring', env)
-    || (typeof repoConfig.settings['context-scoring'] === 'boolean'
-      ? String(repoConfig.settings['context-scoring'])
-      : trimStr(repoConfig.settings['context-scoring']))
-    || 'true';
+  const maxComments = parsePositiveInt(resolveSetting('max-comments', repoConfig.settings, env, MAX_COMMENTS_DEFAULT), MAX_COMMENTS_DEFAULT, 1, 1000);
+  const maxReportedHits = parsePositiveInt(resolveSetting('max-reported-hits', repoConfig.settings, env, MAX_REPORTED_HITS_DEFAULT), MAX_REPORTED_HITS_DEFAULT, 1, 1000);
+  const proximityWindow = parsePositiveInt(resolveSetting('proximity-window', repoConfig.settings, env, PROXIMITY_WINDOW_DEFAULT), PROXIMITY_WINDOW_DEFAULT, 1, 1000);
+  const contextScoringInput = String(resolveSetting('context-scoring', repoConfig.settings, env, 'true'));
   const contextScoringValue = contextScoringInput.toLowerCase();
   if (!['true', 'false'].includes(contextScoringValue)) {
     throw new Error('context-scoring must be true or false.');
   }
   const contextScoring = contextScoringValue === 'true';
-  const poolSize = parsePositiveInt(getInput('pool-size', env) || repoConfig.settings['pool-size'], 2, 1, 10);
-  const commentAgeHours = parsePositiveInt(getInput('comment-age-hours', env) || repoConfig.settings['comment-age-hours'], DEFAULT_COMMENT_AGE_HOURS, 1, 8760);
-  const ownerFilter = (getInput('owner', env) || trimStr(repoConfig.settings.owner)).toLowerCase();
-  const dryRun = String(getInput('dry-run', env) || '').toLowerCase() === 'true';
-  const customTemplate = getInput('comment-template', env) || trimStr(repoConfig.settings['comment-template']);
-  const localRulesOnlyInput = getInput('local-rules-only', env)
-    || (typeof repoConfig.settings['local-rules-only'] === 'boolean'
-      ? String(repoConfig.settings['local-rules-only'])
-      : trimStr(repoConfig.settings['local-rules-only']));
+  const poolSize = parsePositiveInt(resolveSetting('pool-size', repoConfig.settings, env, 2), 2, 1, 10);
+  const commentAgeHours = parsePositiveInt(resolveSetting('comment-age-hours', repoConfig.settings, env, DEFAULT_COMMENT_AGE_HOURS), DEFAULT_COMMENT_AGE_HOURS, 1, 8760);
+  const ownerFilter = String(resolveSetting('owner', repoConfig.settings, env, '')).toLowerCase();
+  const dryRun = String(resolveSetting('dry-run', repoConfig.settings, env, 'false')).toLowerCase() === 'true';
+  const customTemplate = String(resolveSetting('comment-template', repoConfig.settings, env, ''));
+  const localRulesOnlyInput = String(resolveSetting('local-rules-only', repoConfig.settings, env, 'false'));
   const localRulesOnlyValue = localRulesOnlyInput.toLowerCase();
   if (localRulesOnlyValue && !['true', 'false'].includes(localRulesOnlyValue)) {
     throw new Error('local-rules-only must be true or false.');
@@ -245,7 +244,7 @@ async function main({
     throw new Error(`Set the token input to a GitHub token for the configured moderation and scan-timeout actions.`);
   }
 
-  const apiUrl = getInput('api-url', env) || trimStr(env.GITHUB_API_URL) || 'https://api.github.com';
+  const apiUrl = String(resolveSetting('api-url', repoConfig.settings, env, trimStr(env.GITHUB_API_URL) || 'https://api.github.com'));
 
   if (ownerFilter && repo.split('/')[0].toLowerCase() !== ownerFilter) {
     log(`[comment-guard] repo owner "${repo.split('/')[0]}" does not match owner filter "${ownerFilter}"; nothing to do.\n`);

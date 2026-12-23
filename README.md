@@ -1,31 +1,36 @@
 # GitHub Comment Guard
 
+#### WIP
+
 [![CI](https://github.com/SqueakyZee/Github-Comment-Guard/actions/workflows/ci.yml/badge.svg)](https://github.com/SqueakyZee/Github-Comment-Guard/actions/workflows/ci.yml)
 [![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue.svg)](http://unlicense.org/)
 
-## GitHub Comment Guard is a Docker-based GitHub Action that scans issue and pull request comments for spam, scams, harmful content, and suspicious commands. It reports matches, posts a moderation comment, or deletes the source comment, depending on the `action` input.
+GitHub Comment Guard is a Docker-based GitHub Action that scans issue and pull request comments for spam, scams, harmful content, and suspicious commands. It can report detections, post a moderation comment, or delete a comment.
 
 > [!CAUTION]
 >
 > # **Content advisory:**
 >
-> ## This repository includes detection rules and test examples for potentially offensive, discriminatory, hateful, sensitive, or otherwise dangerous language. They are included only to identify, filter, test, and prevent that content. This project and its owner do not condone, endorse, or encourage the language or behavior it references within.
+> This repository includes detection rules and test examples for potentially offensive, discriminatory, hateful, sensitive, or otherwise harmful language. They are included only to identify, filter, test, and prevent that content. The project does not endorse or encourage the language or behavior it detects.
 
-## To utilize this GitHub Action:
+## Set up the action in your repository
 
-1. In the repo that you wish to protect, create a yml file named `comment-moderation.yml` at the following location within your repository: `.github/workflows/`. If those two folders do not already exist, go ahead and create them
+The `uses:` line fetches and runs this action's code from this repository. It does not install a workflow or config file into your repository. GitHub only runs workflows stored in the repository you want to protect, so add one there:
 
-2. Copy the text of either one of the workflow examples below into that newly created file or simply use the fully ready `comment-moderation.example.yml` within this repository's `.github/workflows` folder and remove the `.example` part from the file name so it's now `comment-moderation.yml`. If you do not wish to customize any options and are fine with default settings, that is all you need to do with files, so skip to step 5.
+1. Create `.github/workflows/comment-moderation.yml` in the repository you want to protect.
+2. Copy the contents of [the workflow example](./.github/workflows/comment-moderation.example.yml) into that file.
+3. In the workflow's `uses:` line, choose `@main`, a release tag, or a commit SHA.
+4. Commit the workflow to your default branch and check its run in the **Actions** tab.
 
-3. In order to have customized options that differ from the repo you're pulling info from, create a second file: `comment-guard.config.json` and put it into your `.github` folder one level above the `comment-moderation.yml` file from the previous steps (or simply use the fully ready `comment-guard.config.example.json` within this repository's .github folder, and remove the `.example` part of the file). If you wish to have the instructions pass directly to the action, use the `action-inputs.example.yml` in the same location, again removing the `.example`. If you wish to use both, you can, they'll be merged and passed to the bot if they're both in your github and either one will override the action's default settings.
+The workflow example listens for new, edited, and deleted comments, runs a scheduled sweep, and supports manual runs. The manual run form comes from that workflow's `workflow_dispatch.inputs` section. The action's own workflow does not run in your repository.
 
-4. Customize your settings in either files mentioned in step 3 based on the information below, in the "Inputs and Defaults.
+For most repositories, the workflow file is all that is required. To set repository-wide preferences or add custom rules, optionally copy [`.github/comment-guard.config.example.json`](./.github/comment-guard.config.example.json) to `.github/comment-guard.config.json` and edit it. You do not need to copy the action code or the `default-rules/` folder.
 
-5. Once settings are satisfactory, commit the workflow to your default branch.
+The config example lists every setting for reference. Remove any setting you want the workflow to control; a setting present in the config always takes priority.
 
-6. Open the repository's **Actions** tab and you can find "Comment Guard Moderation" under "All Workflows" on the left side of the Actions screen. Click on "Comment Guard Moderation" and you'll be able to see the history of its scans, run manually, see the action run after someone creates or edits a comment, etc.
+[`.github/action-inputs.example.yml`](./.github/action-inputs.example.yml) is a reference showing every action input. It is not a required file and does not create a manual-run popup. The popup is controlled by `workflow_dispatch.inputs` in the workflow.
 
-This action uses Docker and therefore requires a Linux runner such as `ubuntu-latest`. GitHub provides `GITHUB_TOKEN`; a personal access token is not needed. The workflow's `permissions` block controls what that token can do. The action cannot inspect or reduce token permissions.
+This action uses Docker and requires a Linux runner such as `ubuntu-latest`. GitHub provides `GITHUB_TOKEN`; a personal access token is not needed. The workflow's `permissions` block controls what that token can do, and the action cannot inspect or reduce those permissions.
 
 ### Start with flag-only mode
 
@@ -80,7 +85,6 @@ jobs:
       - name: Moderate comments
         uses: SqueakyZee/Github-Comment-Guard@main
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
           action: comment
           severity: medium
 ```
@@ -89,48 +93,29 @@ jobs:
 
 ### Scan recent comments on a schedule or manually
 
-Sweep mode requires a token with read access to issue and pull request comments. The following example also enables moderation, so it grants write access.
+The workflow example includes scheduled and manual triggers. Sweep mode scans up to `max-comments` comments, limited by `comment-age-hours`. It uses the last update time, so an edit to an older comment brings it back into the sweep window.
 
-```yaml
-name: Comment Guard Sweep
+## Settings and precedence
 
-on:
-  schedule:
-    - cron: "0 */6 * * *"
-  workflow_dispatch:
+For each moderation or scanning setting, the action uses the first non-empty value in this order. The token is handled separately below.
 
-permissions:
-  contents: read
-  issues: write
-  pull-requests: write
+1. `.github/comment-guard.config.json` in the repository being protected.
+2. The input passed by that repository's workflow (including values chosen in its manual-run form).
+3. The action's built-in fallback listed below.
 
-jobs:
-  sweep:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Scan recent comments
-        uses: SqueakyZee/Github-Comment-Guard@main
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          action: comment
-          severity: medium
-```
+This means a config value wins even when the workflow passes a different value. To use a workflow value for a setting, leave that setting out of the config file. Empty config strings count as unset. The config file can contain only the settings you want to customize; it does not need to repeat every default.
 
-Sweep mode scans up to `max-comments` comments, limited by `comment-age-hours`. It uses the last update time, so an edit to an older comment brings it back into the sweep window. Without a comment event payload, `action` defaults to `flag`.
+`action.yml` declares the action inputs for GitHub. Its configurable metadata defaults are empty so they do not override the repository config. The fallback values below are applied by the action code.
 
-## Inputs and defaults
-
-These are the action's input options and their defaults. Non-empty workflow inputs take precedence over the same setting in `.github/comment-guard.config.json`; when an input is empty or omitted, the repository setting is used, then the default below.
-
-| Input                  | Default                     | Purpose and important limits                                                                                                                                                                     |
+| Input                  | Built-in fallback           | Purpose and important limits                                                                                                                                                                     |
 | ---------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `token`                | `${{ github.token }}`       | GitHub token for API reads and moderation writes. Set workflow `permissions` for the required access.                                                                                            |
+| `token`                | `${{ github.token }}`       | GitHub token for API reads and moderation writes. Set workflow `permissions` for the required access. This is supplied by GitHub, not the config file.                                           |
 | `action`               | `flag`                      | `flag` logs detections, `comment` posts a report, and `delete` removes the source comment (then falls back to `comment` if deletion fails).                                                      |
 | `severity`             | `medium`                    | Minimum severity to act on: `low`, `medium`, or `high`.                                                                                                                                          |
 | `context-scoring`      | `true`                      | Nearby warning/discussion context can lower the score and execution instructions can raise it. `false` uses rule weights alone.                                                                  |
 | `rules`                | empty                       | Additional custom rules as JSON (array or `{ "rules": [...] }`). Strictly validated; ReDoS-risk patterns fail the run.                                                                           |
 | `rules-base64`         | empty                       | Base64-encoded JSON rules with the same format and validation as `rules`.                                                                                                                        |
-| `local-rules-only`     | `false`                     | Use only rules from `.github/comment-guard.config.json`; ignore default and action-provided rules. With no valid local rules, scanning is skipped.                                               |
+| `local-rules-only`     | `false`                     | Use only rules from `.github/comment-guard.config.json`; ignore default rules and action-provided rules. With no valid local rules, scanning is skipped.                                         |
 | `comment-template`     | built-in template           | Markdown for moderation reports. Placeholders: `{{author}}`, `{{repo}}`, `{{commentUrl}}`, `{{level}}`, `{{score}}`, `{{assessment}}`, `{{hits}}`, `{{title}}`, `{{authorUrl}}`.                 |
 | `owner`                | empty                       | Run only when the repository owner matches this value.                                                                                                                                           |
 | `max-comments`         | `100`                       | Maximum comments in sweep mode (1–1000).                                                                                                                                                         |
@@ -145,8 +130,6 @@ These are the action's input options and their defaults. Non-empty workflow inpu
 | `api-url`              | GitHub API URL              | Optional HTTPS API base URL. Host must be `api.github.com` or the trusted `GITHUB_SERVER_URL` host for GitHub Enterprise Server.                                                                 |
 | `dry-run`              | `false`                     | Report detections but do not post or delete comments.                                                                                                                                            |
 
-Set `action` explicitly in workflows to make the moderation behavior clear. The action metadata default is `flag`.
-
 ## Outputs
 
 | Output      | Meaning                                                                          |
@@ -159,33 +142,40 @@ Set `action` explicitly in workflows to make the moderation behavior clear. The 
 | `action`    | Configured action.                                                               |
 | `severity`  | Configured minimum severity.                                                     |
 
-## Rules and configuration
+## Default rules and custom rules
 
-Default rules are stored by category in [`default-rules/`](./default-rules/). See the [default rule reference](./default-rules.md) for IDs and descriptions. Use `disable-rules` to disable a default rule, or add repository-specific rules in `.github/comment-guard.config.json`.
+The action automatically loads its shipped rules from [`default-rules/`](./default-rules/). See the [default-rules reference](./default-rules.md) for rule IDs and descriptions. Users do not need to copy or manage that folder.
 
-The workflow controls when GitHub runs the action and which inputs it passes. The optional `.github/comment-guard.config.json` supplies repository settings and extra rules; it does not trigger a workflow. Copy [`.github/comment-guard.config.example.json`](./.github/comment-guard.config.example.json) to `.github/comment-guard.config.json` and edit it. A complete workflow input example is in [`.github/action-inputs.example.yml`](./.github/action-inputs.example.yml). These files are reference examples and are not loaded automatically.
-
-Configuration precedence is: non-empty workflow input, then the matching `settings` value in `.github/comment-guard.config.json`, then the default in the table above. Use an empty workflow input when you want a repository setting to apply.
-
-Custom rules accept an ID, description, severity, regex patterns, optional score weight (0–6), optional exclusions (up to 100 complete words, each up to 128 characters), and optional `ignoreNegatedMatches`. A rule can have up to 20 patterns of 1024 characters each; each input source can contain up to 100 rules and 256 KiB of JSON. The ReDoS check is heuristic, not a guarantee that every accepted expression is safe; worker isolation and scan timeouts provide additional limits. Invalid action-provided rule JSON fails the run; invalid repository rules are skipped with a warning.
-
-Example rule fields:
+To add repository-specific rules, add them to the top-level `rules` array in `.github/comment-guard.config.json`. For example:
 
 ```json
 {
-  "id": "example-rule",
-  "description": "Describe the behavior this rule detects",
-  "severity": "medium",
-  "scoreWeight": 1,
-  "ignoreNegatedMatches": false,
-  "patterns": ["example\\.invalid/[A-Za-z0-9_]+"],
-  "exclusions": ["allowed-word"]
+  "settings": {
+    "action": "flag"
+  },
+  "rules": [
+    {
+      "id": "block-example-invite",
+      "description": "Flag example invite links posted in comments",
+      "severity": "high",
+      "scoreWeight": 2,
+      "ignoreNegatedMatches": false,
+      "patterns": ["example\\.invalid/invite/[A-Za-z0-9_]+"],
+      "exclusions": ["allowed-word"]
+    }
+  ]
 }
 ```
 
+Rule settings shown here are examples; omit any setting you want to inherit from the workflow or built-in fallback. A rule can have up to 20 patterns of 1024 characters each; each source can contain up to 100 rules and 256 KiB of JSON. Exclusions support up to 100 complete words per rule, each up to 128 characters. `scoreWeight` is an optional integer from 0 to 6. `ignoreNegatedMatches` is an optional boolean. The ReDoS check is heuristic; worker isolation and scan timeouts provide additional limits. Invalid rules passed through workflow inputs fail the run; invalid repository rules are skipped with a warning.
+
+Rules from the config file and the workflow's `rules` or `rules-base64` inputs are combined. If two custom rules have the same ID, the config file's rule replaces the workflow's rule. Custom rules are added alongside the shipped default rules unless `local-rules-only` is enabled.
+
+Use `disable-rules` in the config `settings` object or as a workflow input to disable shipped default rule IDs. With `local-rules-only: true`, only custom rules from the repository config are used; if none are valid, scanning is skipped.
+
 ## Detection and tuning
 
-The action checks comments against regex rules, normalizes common PowerShell string obfuscation, and adds limited spam and context signals. Scores use bands: below 1 is mundane, 1–2 low, 3–5 medium, and 6 or more high. A mundane score is not flagged, even with `severity: low`. At most two hits per rule contribute to the score. Context signals support review; they do not establish intent.
+The action checks comments against regex rules, normalizes common PowerShell string obfuscation, and adds spam and context signals. Scores use bands: below 1 is mundane, 1–2 low, 3–5 medium, and 6 or more high. A mundane score is not flagged, even with `severity: low`. At most two hits per rule contribute to the score. Context signals support review; they do not establish intent.
 
 Start with `action: flag`, inspect results, and adjust rules for your community before enabling automatic moderation.
 

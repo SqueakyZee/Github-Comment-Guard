@@ -1,5 +1,5 @@
 # Copy this step's `with` values into a workflow that uses this action.
-# Empty values allow .github/comment-guard.config.json settings to take effect.
+# Repository config settings take priority; these inputs apply when config omits a setting.
 name: Comment Guard (all inputs example)
 
 on:

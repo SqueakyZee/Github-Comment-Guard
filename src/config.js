@@ -274,10 +274,10 @@ function validateRepoSettings(input, log = () => {}) {
     'context-scoring': (v) => v === true || v === 'true' ? true : v === false || v === 'false' ? false : null,
     'local-rules-only': (v) => v === true || v === 'true' ? true : v === false || v === 'false' ? false : null,
     'dry-run': (v) => v === true || v === 'true' ? true : v === false || v === 'false' ? false : null,
+    'api-url': (v) => typeof v === 'string' ? v : null,
     owner: (v) => typeof v === 'string' && v.trim() ? v.trim() : null,
     'trusted-associations': (v) => typeof v === 'string' && (v.trim().toLowerCase() === 'none' || /^[A-Za-z_, -]+$/.test(v)) ? v.trim() : null,
     'disable-rules': (v) => typeof v === 'string' ? v : null,
-    'api-url': (v) => typeof v === 'string' ? v : null,
     'comment-template': (v) => typeof v === 'string' ? v : null
   };
   const settings = {};

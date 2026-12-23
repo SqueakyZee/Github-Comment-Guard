@@ -13,15 +13,15 @@ inputs:
   action:
     description: "What to do with flagged comments: flag (log only), comment (post a report), or delete (remove the comment, falling back to comment if deletion fails)."
     required: false
-    default: "flag"
+    default: ""
   severity:
     description: "Minimum severity level to trigger action: low, medium, or high"
     required: false
-    default: "medium"
+    default: ""
   context-scoring:
     description: "Apply nearby warning/discussion and execution context to scores. Set false to use rule weights alone."
     required: false
-    default: "true"
+    default: ""
   rules:
     description: "Optional JSON array (or object with rules array) of custom rules. Limited to 100 rules, 20 patterns per rule, 1024 characters per pattern, 100 exclusions per rule, 128 characters per exclusion, and 256 KiB total JSON. Patterns that look like catastrophic-backtracking (ReDoS) vectors are rejected; worker timeouts remain a backstop."
     required: false
@@ -33,7 +33,7 @@ inputs:
   local-rules-only:
     description: "Use only rules from .github/comment-guard.config.json, ignoring action-provided and default rules."
     required: false
-    default: "false"
+    default: ""
   comment-template:
     description: "Optional markdown template for moderation reports. Empty uses the built-in template. Placeholders: {{author}}, {{repo}}, {{commentUrl}}, {{level}}, {{score}}, {{assessment}}, {{hits}}, {{title}}, {{authorUrl}}."
     required: false
@@ -45,23 +45,23 @@ inputs:
   max-comments:
     description: "Maximum recent comments to scan in sweep mode (1-1000)."
     required: false
-    default: "100"
+    default: ""
   max-reported-hits:
     description: "Max number of rule hits reported per comment (1-1000)"
     required: false
-    default: "20"
+    default: ""
   proximity-window:
     description: "Character proximity window for context analysis near hits (1-1000)"
     required: false
-    default: "150"
+    default: ""
   trusted-associations:
     description: 'Comma-separated author associations never scanned (e.g. OWNER,MEMBER,COLLABORATOR). Use "none" to scan everyone.'
     required: false
-    default: "OWNER,MEMBER,COLLABORATOR"
+    default: ""
   comment-age-hours:
     description: "Max time since a comment was last updated to scan in sweep mode, in hours (1-8760). Falls back to created time if updated_at is missing."
     required: false
-    default: "720"
+    default: ""
   disable-rules:
     description: "Comma-separated default rule IDs to disable (custom rules are never disabled)"
     required: false
@@ -69,15 +69,15 @@ inputs:
   scan-timeout-ms:
     description: "Time limit for scanning one comment, in milliseconds (100 to 30000)."
     required: false
-    default: "2000"
+    default: ""
   scan-timeout-action:
     description: "How to handle scan timeouts: review (flag for manual review without moderation) or delete (assume hostile and delete)."
     required: false
-    default: "review"
+    default: ""
   pool-size:
     description: "Maximum number of comments scanned concurrently in sweep mode (1-10)."
     required: false
-    default: "2"
+    default: ""
   api-url:
     description: "GitHub API base URL. HTTPS and either api.github.com or the GITHUB_SERVER_URL host are required."
     required: false
@@ -85,7 +85,7 @@ inputs:
   dry-run:
     description: "Report detections but do not post or delete comments."
     required: false
-    default: "false"
+    default: ""
 
 outputs:
   scanned:
