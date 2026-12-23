@@ -86,7 +86,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Run GitHub Comment Guard
-        uses: SqueakyZee/Github-Comment-Guard@main
+        uses: SqueakyZee/Github-Comment-Guard@testing
         with:
           # GITHUB_TOKEN is sufficient. The workflow's "permissions:" block is already
           # least-privilege for this action (contents read, issues/pull-requests write).
