@@ -101,7 +101,7 @@ test('flag mode reports a match without deleting', async () => {
   assert.strictEqual(outputs.action, 'flag');
 });
 
-test('repository config supplies action and severity when inputs are empty', async () => {
+test('repository config action and severity override workflow inputs', async () => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-config-'));
   fs.mkdirSync(path.join(workspace, '.github'), { recursive: true });
   fs.writeFileSync(path.join(workspace, '.github', 'comment-guard.config.json'), JSON.stringify({
@@ -124,17 +124,19 @@ test('repository config supplies action and severity when inputs are empty', asy
   const deleteCall = calls.find((c) => c.options.method === 'DELETE');
   assert.ok(deleteCall);
 
-  const overridden = await runAction({
+  const workflowInputs = await runAction({
     env: {
       GITHUB_WORKSPACE: workspace,
       INPUT_ACTION: 'flag',
-      INPUT_SEVERITY: 'high'
+      INPUT_SEVERITY: 'high',
+      INPUT_TOKEN: 'test-token'
     },
     event: commentEvent('mediumtrigger')
   });
-  assert.strictEqual(overridden.outputs.action, 'flag');
-  assert.strictEqual(overridden.outputs.severity, 'high');
-  assert.strictEqual(overridden.outputs.flagged, '0');
+  assert.strictEqual(workflowInputs.outputs.action, 'delete');
+  assert.strictEqual(workflowInputs.outputs.severity, 'low');
+  assert.strictEqual(workflowInputs.outputs.flagged, '1');
+  assert.ok(workflowInputs.calls.some((call) => call.options.method === 'DELETE'));
 });
 
 test('delete mode removes an issue comment with the supplied token', async () => {
