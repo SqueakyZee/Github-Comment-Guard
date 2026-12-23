@@ -18,6 +18,10 @@ inputs:
     description: "Minimum severity level to trigger action: low, medium, or high"
     required: false
     default: "medium"
+  context-scoring:
+    description: "Apply nearby warning/discussion and execution context to the final numeric score and severity band (default true). Set false to use rule weights alone."
+    required: false
+    default: ""
   rules:
     description: "Optional JSON array (or object with rules array) of custom rules. Patterns that look like catastrophic-backtracking (ReDoS) vectors are rejected and fail the run."
     required: false

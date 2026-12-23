@@ -28,6 +28,11 @@ on:
           - low
           - medium
           - high
+      context-scoring:
+        description: "Apply nearby context to the final score and severity band"
+        required: true
+        default: true
+        type: boolean
       scan-timeout-action:
         description: "Handle scan timeouts by flagging for review or assuming hostile and deleting"
         required: true
@@ -91,6 +96,7 @@ jobs:
           # Manual workflow_dispatch inputs (when provided) take precedence.
           action: ${{ inputs.action || '' }}
           severity: ${{ inputs.severity || '' }}
+          context-scoring: ${{ inputs.context-scoring }}
           scan-timeout-action: ${{ inputs.scan-timeout-action || 'review' }}
           local-rules-only: ${{ inputs.local-rules-only || 'false' }}
           trusted-associations: ${{ inputs.trusted-associations || 'OWNER,MEMBER,COLLABORATOR' }}

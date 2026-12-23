@@ -28,6 +28,11 @@ on:
           - low
           - medium
           - high
+      context-scoring:
+        description: "Apply nearby context to the final score and severity band"
+        required: true
+        default: true
+        type: boolean
       scan-timeout-action:
         description: "Handle scan timeouts by flagging for review or assuming hostile and deleting"
         required: true
@@ -84,6 +89,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }} # For most users, do not edit this or add any token. 
           action: ${{ inputs.action || 'comment' }}
           severity: ${{ inputs.severity || 'medium' }}
+          context-scoring: ${{ inputs.context-scoring }}
           scan-timeout-action: ${{ inputs.scan-timeout-action || 'review' }}
           local-rules-only: ${{ inputs.local-rules-only || 'false' }}
           max-reported-hits: ${{ inputs.max-reported-hits || '20' }}

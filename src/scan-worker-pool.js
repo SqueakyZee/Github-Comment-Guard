@@ -8,7 +8,7 @@ const { Worker } = require('worker_threads');
 const path = require('path');
 
 class ScanWorkerPool {
-  constructor(workerScript, { size = 1, rules = [], maxReportedHits = 20, proximityWindow = 150 } = {}) {
+  constructor(workerScript, { size = 1, rules = [], maxReportedHits = 20, proximityWindow = 150, contextScoring = true } = {}) {
     this.workerScript = workerScript;
     this.size = Math.max(1, size);
     this.rules = rules.map((rule) => ({
@@ -19,6 +19,7 @@ class ScanWorkerPool {
     }));
     this.maxReportedHits = maxReportedHits;
     this.proximityWindow = proximityWindow;
+    this.contextScoring = contextScoring;
     this.workers = [];
     this.queue = [];
     this.closed = false;
@@ -32,6 +33,7 @@ class ScanWorkerPool {
         rules: this.rules,
         maxReportedHits: this.maxReportedHits,
         proximityWindow: this.proximityWindow,
+        contextScoring: this.contextScoring,
         poolMode: true
       }
     });

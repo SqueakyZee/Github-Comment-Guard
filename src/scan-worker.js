@@ -20,12 +20,13 @@ function performScan(text) {
   }
   if (result.hits.length > workerData.maxReportedHits) result.hits.splice(workerData.maxReportedHits);
   const context = analyzeContext(String(text || ''), result.hits, workerData.proximityWindow);
-  const scored = calculateScore(result.hits, context);
+  const scored = calculateScore(result.hits, context, workerData.contextScoring !== false);
   return {
     hits: result.hits,
     level: scored.level,
     score: scored.score,
     baseScore: scored.baseScore,
+    band: scored.band,
     context,
     assessment: scored.assessment
   };

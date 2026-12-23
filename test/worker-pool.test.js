@@ -40,6 +40,19 @@ test('ScanWorkerPool runs submitted scans across its configured worker count', a
   await pool.drain();
 });
 
+test('ScanWorkerPool applies the context-scoring setting', async () => {
+  const lowRule = [{ id: 'offer-rule', description: 'Offer', severity: 'low', patterns: [{ source: 'offer', flags: 'gi' }] }];
+  const content = 'Copy and paste this offer in your terminal.';
+  const contextualPool = new ScanWorkerPool(path.join(__dirname, '..', 'src', 'scan-worker.js'), { size: 1, rules: lowRule, contextScoring: true });
+  const ruleOnlyPool = new ScanWorkerPool(path.join(__dirname, '..', 'src', 'scan-worker.js'), { size: 1, rules: lowRule, contextScoring: false });
+  const contextual = await contextualPool.scan(content, 2000);
+  const ruleOnly = await ruleOnlyPool.scan(content, 2000);
+  assert.strictEqual(contextual.level, 'medium');
+  assert.strictEqual(ruleOnly.level, 'low');
+  await contextualPool.drain();
+  await ruleOnlyPool.drain();
+});
+
 test('ScanWorkerPool handles timeouts by replacing workers', async () => {
   const pool = new ScanWorkerPool(path.join(__dirname, '..', 'src', 'scan-worker.js'), { size: 1, rules });
   // catastrophic regex built directly

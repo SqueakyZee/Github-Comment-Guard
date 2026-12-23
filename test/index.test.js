@@ -204,6 +204,55 @@ test('severity threshold controls whether a comment is flagged', () => {
   assert.strictEqual(shouldFlag(analyzeComment('safe text', rules), 'low'), false);
 });
 
+test('score bands map rule points to mundane, low, medium, and high', () => {
+  const rule = (severity) => parseCustomRules(JSON.stringify([{ id: `rule-${severity}`, severity, patterns: ['marker'] }]));
+  const mundane = analyzeComment('ordinary comment', rule('low'));
+  const low = analyzeComment('marker', rule('low'));
+  const medium = analyzeComment('marker', rule('medium'));
+  const high = analyzeComment('marker', rule('high'));
+  assert.strictEqual(mundane.band, 'mundane');
+  assert.strictEqual(mundane.score, 0);
+  assert.strictEqual(shouldFlag(mundane, 'low'), false);
+  assert.deepStrictEqual([low.score, low.level, low.band], [1, 'low', 'low']);
+  assert.deepStrictEqual([medium.score, medium.level, medium.band], [3, 'medium', 'medium']);
+  assert.deepStrictEqual([high.score, high.level, high.band], [6, 'high', 'high']);
+});
+
+test('context scoring can lower or raise the final severity and can be disabled', () => {
+  const highRule = parseCustomRules(JSON.stringify([{ id: 'risky', severity: 'high', patterns: ['risky-token'] }]));
+  const defensiveText = 'Warning: risky-token is malware and a vulnerability; discuss it carefully.';
+  const adjusted = analyzeComment(defensiveText, highRule);
+  const ruleOnly = analyzeComment(defensiveText, highRule, 20, 150, false);
+  assert.strictEqual(adjusted.baseScore, 6);
+  assert.strictEqual(adjusted.score, 4);
+  assert.strictEqual(adjusted.level, 'medium');
+  assert.strictEqual(shouldFlag(adjusted, 'high'), false);
+  assert.strictEqual(ruleOnly.score, 6);
+  assert.strictEqual(ruleOnly.level, 'high');
+  assert.strictEqual(shouldFlag(ruleOnly, 'high'), true);
+
+  const lowRule = parseCustomRules(JSON.stringify([{ id: 'low-rule', severity: 'low', patterns: ['offer'] }]));
+  const instructional = analyzeComment('Copy and paste this offer in your terminal.', lowRule);
+  assert.strictEqual(instructional.score, 3);
+  assert.strictEqual(instructional.level, 'medium');
+});
+
+test('context-scoring input controls the final moderation threshold', async () => {
+  const rules = JSON.stringify([{ id: 'risky', severity: 'high', patterns: ['risky-token'] }]);
+  const event = commentEvent('Warning: risky-token is malware and a vulnerability; discuss it carefully.');
+  const contextEnabled = await runAction({
+    env: { INPUT_ACTION: 'flag', INPUT_SEVERITY: 'high', INPUT_RULES: rules },
+    event
+  });
+  assert.strictEqual(contextEnabled.outputs.flagged, '0');
+  const contextDisabled = await runAction({
+    env: { INPUT_ACTION: 'flag', INPUT_SEVERITY: 'high', INPUT_RULES: rules, 'INPUT_CONTEXT-SCORING': 'false' },
+    event
+  });
+  assert.strictEqual(contextDisabled.outputs.flagged, '1');
+  assert.strictEqual(contextDisabled.outputs.level, 'high');
+});
+
 test('built-in defaults catch obvious spam and dangerous commands', () => {
   const rules = compileRules([]);
   assert.strictEqual(shouldFlag(analyzeComment('Buy followers today', rules), 'medium'), true);
@@ -687,6 +736,7 @@ test('a comment already gone is not an error', async () => {
 test('invalid action/severity/timeout are rejected', async () => {
   await assert.rejects(runAction({ env: { INPUT_ACTION: 'purge' }, event: commentEvent('x') }), /Unknown action/);
   await assert.rejects(runAction({ env: { INPUT_SEVERITY: 'urgent' }, event: commentEvent('x') }), /Unknown severity/);
+  await assert.rejects(runAction({ env: { 'INPUT_CONTEXT-SCORING': 'sometimes' }, event: commentEvent('x') }), /context-scoring must be true or false/);
   await assert.rejects(runAction({ env: { 'INPUT_SCAN-TIMEOUT-MS': 'soon' }, event: commentEvent('x') }), /scan-timeout-ms/);
   await assert.rejects(runAction({ env: { 'INPUT_SCAN-TIMEOUT-ACTION': 'comment' }, event: commentEvent('x') }), /Unknown scan-timeout-action/);
 });
@@ -709,6 +759,10 @@ test('the threaded scan gives the same answer as the direct scan', async () => {
     const direct = analyzeComment(text, rules);
     assert.strictEqual(threaded.level, direct.level, text);
     assert.strictEqual(threaded.hits.length, direct.hits.length, text);
+    const threadedRuleOnly = await analyzeCommentWithTimeout(text, rules, 5000, 20, 150, false);
+    const directRuleOnly = analyzeComment(text, rules, 20, 150, false);
+    assert.strictEqual(threadedRuleOnly.level, directRuleOnly.level, `context disabled: ${text}`);
+    assert.strictEqual(threadedRuleOnly.score, directRuleOnly.score, `context disabled: ${text}`);
   }
 });
 

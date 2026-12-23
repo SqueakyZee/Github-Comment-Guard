@@ -62,7 +62,7 @@ function isTrustedAuthor(comment, trusted) {
   return trusted.size > 0 && trusted.has(String(comment.author_association || '').toUpperCase());
 }
 
-function analyzeCommentFull(content, rules, maxReportedHits = 20, proximityWindow = 150) {
+function analyzeCommentFull(content, rules, maxReportedHits = 20, proximityWindow = 150, contextScoring = true) {
   const text = String(content || '');
   const result = analyzeComment(text, rules, maxReportedHits);
 
@@ -79,12 +79,14 @@ function analyzeCommentFull(content, rules, maxReportedHits = 20, proximityWindo
   if (result.hits.length > maxReportedHits) result.hits.splice(maxReportedHits);
 
   const context = analyzeContext(text, result.hits, proximityWindow);
-  const scored = calculateScore(result.hits, context);
+  const scored = calculateScore(result.hits, context, contextScoring);
   return {
     hits: result.hits,
     level: scored.level,
     score: scored.score,
     baseScore: scored.baseScore,
+    band: scored.band,
+    contextScoring: scored.contextScoring,
     context,
     assessment: scored.assessment
   };
@@ -92,10 +94,11 @@ function analyzeCommentFull(content, rules, maxReportedHits = 20, proximityWindo
 
 function shouldFlag(result, minimumSeverity) {
   if (!result || !Array.isArray(result.hits) || result.hits.length === 0) return false;
+  if (result.band === 'mundane') return false;
   return SEVERITY_ORDER[result.level] >= SEVERITY_ORDER[minimumSeverity];
 }
 
-async function analyzeCommentWithTimeout(content, rules, timeoutMs = DEFAULT_SCAN_TIMEOUT_MS, maxReportedHits = 20, proximityWindow = 150) {
+async function analyzeCommentWithTimeout(content, rules, timeoutMs = DEFAULT_SCAN_TIMEOUT_MS, maxReportedHits = 20, proximityWindow = 150, contextScoring = true) {
   const workerRules = rules.map((rule) => ({
     id: rule.id,
     description: rule.description,
@@ -104,7 +107,7 @@ async function analyzeCommentWithTimeout(content, rules, timeoutMs = DEFAULT_SCA
   }));
 
   const worker = new Worker(path.join(__dirname, 'scan-worker.js'), {
-    workerData: { text: String(content || ''), rules: workerRules, maxReportedHits, proximityWindow }
+    workerData: { text: String(content || ''), rules: workerRules, maxReportedHits, proximityWindow, contextScoring }
   });
   worker.unref();
 
@@ -215,6 +218,16 @@ async function main({
   const maxComments = parsePositiveInt(getInput('max-comments', env) || repoConfig.settings['max-comments'], MAX_COMMENTS_DEFAULT, 1, 1000);
   const maxReportedHits = parsePositiveInt(getInput('max-reported-hits', env) || repoConfig.settings['max-reported-hits'], MAX_REPORTED_HITS_DEFAULT, 1, 1000);
   const proximityWindow = parsePositiveInt(getInput('proximity-window', env) || repoConfig.settings['proximity-window'], PROXIMITY_WINDOW_DEFAULT, 1, 1000);
+  const contextScoringInput = getInput('context-scoring', env)
+    || (typeof repoConfig.settings['context-scoring'] === 'boolean'
+      ? String(repoConfig.settings['context-scoring'])
+      : trimStr(repoConfig.settings['context-scoring']))
+    || 'true';
+  const contextScoringValue = contextScoringInput.toLowerCase();
+  if (!['true', 'false'].includes(contextScoringValue)) {
+    throw new Error('context-scoring must be true or false.');
+  }
+  const contextScoring = contextScoringValue === 'true';
   const poolSize = parsePositiveInt(getInput('pool-size', env) || repoConfig.settings['pool-size'], 2, 1, 10);
   const commentAgeHours = parsePositiveInt(getInput('comment-age-hours', env) || repoConfig.settings['comment-age-hours'], DEFAULT_COMMENT_AGE_HOURS, 1, 8760);
   const ownerFilter = (getInput('owner', env) || trimStr(repoConfig.settings.owner)).toLowerCase();
@@ -316,7 +329,7 @@ async function main({
   let topLevel = 0;
   let scanned = 0;
 
-  log(`[comment-guard] v${VERSION} · repo=${repo} · action=${action} · min-severity=${severity} · rules=${rules.length}\n`);
+  log(`[comment-guard] v${VERSION} · repo=${repo} · action=${action} · min-severity=${severity} · context-scoring=${contextScoring} · rules=${rules.length}\n`);
 
   const scanCandidates = comments.filter((comment) => comment
     && isCommentWithinAge(comment, commentAgeHours)
@@ -324,7 +337,7 @@ async function main({
     && !isTrustedAuthor(comment, trusted)
     && typeof comment.body === 'string');
   const pool = (scanCandidates.length > 1)
-    ? new ScanWorkerPool(path.join(__dirname, 'scan-worker.js'), { size: poolSize, rules, maxReportedHits, proximityWindow })
+    ? new ScanWorkerPool(path.join(__dirname, 'scan-worker.js'), { size: poolSize, rules, maxReportedHits, proximityWindow, contextScoring })
     : null;
 
   const scanResults = new Map();
@@ -335,7 +348,7 @@ async function main({
       }));
     } else if (scanCandidates.length === 1) {
       const comment = scanCandidates[0];
-      scanResults.set(comment, await scanCommentImpl(comment.body, rules, scanTimeoutMs, maxReportedHits, proximityWindow));
+      scanResults.set(comment, await scanCommentImpl(comment.body, rules, scanTimeoutMs, maxReportedHits, proximityWindow, contextScoring));
     }
   } finally {
     if (pool) await pool.drain();

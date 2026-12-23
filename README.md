@@ -13,7 +13,7 @@ It combines deterministic rule matching with lightweight context scoring and deo
 
 - **Rule-based detection**: Regex rules catch spam, scams, malware indicators, destructive commands, harassment, and prompt-injection attempts.
 - **Separated rule files**: Bundled rules live in individual JSON files under `rules/` so categories can be reviewed and maintained independently.
-- **Context-aware scoring**: Warning language near a hit can reduce score; execution instructions near a hit can increase score. Rule severity remains the primary action threshold.
+- **Context-aware scoring**: With `context-scoring: true` (default), nearby warning/discussion context can lower a hit's severity band and execution instructions can raise it. Set it to `false` to use rule weights alone.
 - **Evasion detection**: Comments are scanned as-is and again after normalizing common PowerShell string obfuscation tricks (backticks, split strings, format-operator literals). Newly revealed matches are escalated as `evasion-detected`.
 - **Timeout safety**: Each comment scan runs in a worker with a configurable timeout (`scan-timeout-ms`). By default, a timeout is flagged for manual review and does not trigger comment or delete moderation. Set `scan-timeout-action: delete` to explicitly treat timed-out content as hostile and delete it. This option requires a token with comment-delete permission; `dry-run` still prevents deletion.
 - **Worker thread pool**: In sweep mode the action scans comments concurrently in a bounded worker pool while retaining a per-comment timeout. The concurrency is configurable with `pool-size` (1-10).
@@ -44,6 +44,7 @@ This project does not condone, endorse, encourage, or promote the language or be
 4. Open the **Actions** tab and confirm the workflow runs when a comment is created/edited (or when you run it manually).
 
 > **Requirements / notes**
+>
 > - This is a **Docker-based GitHub Action**, so it runs on **Linux runners only** (e.g. `ubuntu-latest`).
 > - Start with `action: flag` to confirm matches before enabling `comment` or `delete`.
 > - No personal access token is needed. Use `${{ secrets.GITHUB_TOKEN }}` (GitHub provides it automatically).
@@ -73,6 +74,7 @@ jobs:
         with:
           action: flag
           severity: medium
+          context-scoring: false # Use rule weights alone for severity decisions
 ```
 
 Review the Action logs/notices to make sure the matches look right before enabling auto-comments or deletion.
@@ -154,45 +156,47 @@ This mode is useful for catching comments that existed before the workflow was a
 
 ## Inputs
 
-| Input                  | Default                     | Description                                                                                                                                                                |
-| ---------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `token`                | `${{ github.token }}`       | GitHub token. Required for `comment`/`delete` and sweep mode. No user token needed, Github provides automatically during runtime                                           |
-| `action`               | `flag`                      | `flag`, `comment`, or `delete`.                                                                                                                                            |
-| `severity`             | `medium`                    | Minimum severity to act upon: `low`, `medium`, `high`.                                                                                                                     |
-| `rules`                | empty                       | Optional JSON rules (array or `{ "rules": [...] }`). Added to bundled rules.                                                                                               |
-| `rules-base64`         | empty                       | Optional base64-encoded JSON rules (same formats).                                                                                                                         |
+| Input                  | Default                     | Description                                                                                                                                                                          |
+| ---------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `token`                | `${{ github.token }}`       | GitHub token. Required for `comment`/`delete` and sweep mode. No user token needed, Github provides automatically during runtime                                                     |
+| `action`               | `flag`                      | `flag`, `comment`, or `delete`.                                                                                                                                                      |
+| `severity`             | `medium`                    | Minimum severity to act upon: `low`, `medium`, `high`.                                                                                                                               |
+| `context-scoring`      | `true`                      | Apply nearby context to the final score and severity band. `false` uses rule weights only; context signals remain available in scan assessments.                                     |
+| `rules`                | empty                       | Optional JSON rules (array or `{ "rules": [...] }`). Added to bundled rules.                                                                                                         |
+| `rules-base64`         | empty                       | Optional base64-encoded JSON rules (same formats).                                                                                                                                   |
 | `local-rules-only`     | `false`                     | When `true`, use only rules in `.github/comment-guard.json`; ignore `rules`, `rules-base64`, and all bundled rules. If no valid local rules exist, scans are skipped with a message. |
-| `comment-template`     | empty                       | Custom markdown template for moderation comments. Supports `{{author}}`, `{{repo}}`, `{{commentUrl}}`, `{{level}}`, `{{score}}`, `{{hits}}`, `{{title}}`, `{{authorUrl}}`. |
-| `owner`                | empty                       | Only run when repo owner matches this value.                                                                                                                               |
-| `max-comments`         | `100`                       | Max recent comments to scan in sweep mode (1-1000).                                                                                                                        |
-| `max-reported-hits`    | `20`                        | Max number of rule hits reported per comment (1-1000).                                                                                                                     |
-| `proximity-window`     | `150`                       | Character proximity window for context analysis (near-hit warnings/instructions). Default 150.                                                                              |
-| `trusted-associations` | `OWNER,MEMBER,COLLABORATOR` | Author associations to skip. Use `none` to scan everyone.                                                                                                                  |
-| `comment-age-hours`    | `720`                       | Max time since last update in sweep mode (hours). Recent edits to older comments are included. Falls back to creation time if `updated_at` is missing.                     |
-| `disable-rules`        | empty                       | Comma-separated list of rule IDs to disable (e.g. "obvious-promotion-spam,link-spam"). Rules are still loaded but not evaluated.                                                       |
-| `scan-timeout-ms`      | `2000`                      | Per-comment scan timeout (100-30000 ms).                                                                                                                                    |
-| `scan-timeout-action`  | `review`                    | `review` flags a timed-out scan for manual review and skips moderation. `delete` assumes the comment is hostile and deletes it (requires a token with delete permission).     |
-| `pool-size`            | `2`                         | Maximum number of comments scanned concurrently in sweep mode (1-10).                                                                                                        |
-| `api-url`              | GitHub API URL              | HTTPS API base URL. Host must be `api.github.com` or match the trusted `GITHUB_SERVER_URL` host (for GitHub Enterprise Server).                                            |
-| `dry-run`              | `false`                     | Detect/report only; does not delete or post comments.                                                                                                                      |
+| `comment-template`     | empty                       | Custom markdown template for moderation comments. Supports `{{author}}`, `{{repo}}`, `{{commentUrl}}`, `{{level}}`, `{{score}}`, `{{hits}}`, `{{title}}`, `{{authorUrl}}`.           |
+| `owner`                | empty                       | Only run when repo owner matches this value.                                                                                                                                         |
+| `max-comments`         | `100`                       | Max recent comments to scan in sweep mode (1-1000).                                                                                                                                  |
+| `max-reported-hits`    | `20`                        | Max number of rule hits reported per comment (1-1000).                                                                                                                               |
+| `proximity-window`     | `150`                       | Character proximity window for context analysis (near-hit warnings/instructions). Default 150.                                                                                       |
+| `trusted-associations` | `OWNER,MEMBER,COLLABORATOR` | Author associations to skip. Use `none` to scan everyone.                                                                                                                            |
+| `comment-age-hours`    | `720`                       | Max time since last update in sweep mode (hours). Recent edits to older comments are included. Falls back to creation time if `updated_at` is missing.                               |
+| `disable-rules`        | empty                       | Comma-separated list of rule IDs to disable (e.g. "obvious-promotion-spam,link-spam"). Rules are still loaded but not evaluated.                                                     |
+| `scan-timeout-ms`      | `2000`                      | Per-comment scan timeout (100-30000 ms).                                                                                                                                             |
+| `scan-timeout-action`  | `review`                    | `review` flags a timed-out scan for manual review and skips moderation. `delete` assumes the comment is hostile and deletes it (requires a token with delete permission).            |
+| `pool-size`            | `2`                         | Maximum number of comments scanned concurrently in sweep mode (1-10).                                                                                                                |
+| `api-url`              | GitHub API URL              | HTTPS API base URL. Host must be `api.github.com` or match the trusted `GITHUB_SERVER_URL` host (for GitHub Enterprise Server).                                                      |
+| `dry-run`              | `false`                     | Detect/report only; does not delete or post comments.                                                                                                                                |
 
 ## Outputs
 
-| Output      | Description                                        |
-| ----------- | -------------------------------------------------- |
-| `scanned`   | Number of comments scanned.                        |
+| Output      | Description                                                                                |
+| ----------- | ------------------------------------------------------------------------------------------ |
+| `scanned`   | Number of comments scanned.                                                                |
 | `flagged`   | Comments flagged at/above the configured severity, plus timed-out scans queued for review. |
-| `moderated` | Comments deleted, replied to, or cleaned up.       |
-| `level`     | Highest flagged severity (`low` if none).          |
-| `hits`      | Total hits across flagged comments.                |
-| `action`    | Configured action.                                 |
-| `severity`  | Configured minimum severity.                       |
+| `moderated` | Comments deleted, replied to, or cleaned up.                                               |
+| `level`     | Highest flagged severity (`low` if none).                                                  |
+| `hits`      | Total hits across flagged comments.                                                        |
+| `action`    | Configured action.                                                                         |
+| `severity`  | Configured minimum severity.                                                               |
 
 ## Bundled rules (separate files)
 
 Rules are loaded from `rules/*.json` (sorted by filename) and kept as separate category files so categories can be reviewed and maintained independently. See the [bundled-rules.md](./bundled-rules.md) reference file for a complete listing of all rule IDs, severities, and descriptions.
 
 This makes it easy to:
+
 - **Review** which rules are active by default
 - **Disable** specific rules using the `disable-rules` input (e.g. `disable-rules: "obvious-promotion-spam,link-spam"`)
 - **Add** custom rules on top of the bundled set
@@ -239,6 +243,7 @@ The workflow file (`.github/workflows/comment-guard.yml`) controls **when** GitH
 The optional config file (`.github/comment-guard.json`) controls **repository defaults and extra rules** read by the action at runtime.
 
 They work together:
+
 - The JSON file does **not** trigger the workflow by itself.
 - The workflow can run without a JSON file.
 - Non-empty workflow inputs override JSON `settings`.
@@ -283,10 +288,11 @@ This repository's example workflow passes `action`/`severity` as empty strings f
 1. **Scan**: Apply regex rules to the original comment.
 2. **Normalize & rescan**: Undo common PowerShell obfuscation tricks and rescan; newly revealed hits add an `evasion-detected` high-severity hit.
 3. **Heuristics**: Add low-severity spam signals (repetition, many distinct link hosts, mostly-uppercase text).
-4. **Context score**: Nearby warning/defensive language can reduce score; nearby execution instructions can increase score.
-5. **Decision**: Flag when the (possibly context-adjusted) severity meets/exceeds the configured threshold.
+4. **Context score**: When `context-scoring` is enabled, a nearby warning lowers score by 1 point (2 when paired with discussion indicators); nearby execution instructions add 2 points (1 with discussion indicators). Each adjustment is capped at 4 points.
+5. **Score bands**: Scores below 1 are mundane; 1-2.99 are low; 3-5.99 are medium; 6 or more are high. A mundane band is not flagged, even at the `low` threshold. With context scoring disabled, rule weights determine the band directly.
+6. **Decision**: Flag when the final severity band meets/exceeds the configured threshold.
 
-This is pattern-based moderation, not malware execution or a full content classifier. Tune rules for your repository.
+This is pattern-based moderation, not malware execution or a full content classifier. Tune rules as needed for your repository.
 
 ## Development
 
@@ -294,7 +300,13 @@ This is pattern-based moderation, not malware execution or a full content classi
 npm test
 ```
 
-The test suite uses Node's built-in test runner (`node --test`).
+OR
+
+```bash
+node --test
+```
+
+The test suite uses a built-in test runner.
 
 ## License
 
