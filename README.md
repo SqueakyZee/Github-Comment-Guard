@@ -296,6 +296,9 @@ This is pattern-based moderation, not malware execution or a full content classi
 
 ## Development
 
+The test suite uses a built-in test runner.
+Use either:
+
 ```bash
 npm test
 ```
@@ -305,8 +308,6 @@ OR
 ```bash
 node --test
 ```
-
-The test suite uses a built-in test runner.
 
 ## License
 
