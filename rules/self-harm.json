@@ -16,12 +16,15 @@
         "end\\s+it\\s+all\\b",
         "do\\s+the\\s+world\\s+a\\s+favor\\s+and\\s+(kill|remove)\\s+(yourself|it)",
         "no\\s+one\\s+(would|will)\\s+miss\\s+you",
-        "suicide\\s+(note|attempt|watch)",
         "overdose\\s+on\\s+(pills?|meds?|drugs?)",
         "(wanna|want\\s+to|going\\s+to)\\s+kill\\s+(yourself|myself|themselves)",
         "you\\s+should\\s+just\\s+(disappear|die|kill\\s+yourself)",
-        "kill\\s+(yourself|themselves)\\s*(,|\\.|!|\\?|$)"
-      ]
+        "kill\\s+(yourself|themselves)\\s*(,|\\.|!|\\?|$)",
+        "you\\s+deserve\\s+to\\s+(die|hurt\\s+yourself)",
+        "nobody\\s+cares\\s+if\\s+you\\s+(live|die)",
+        "hurt\\s+yourself\\s+(as|until)\\s+(punishment|you\\s+bleed)"
+      ],
+      "exclusions": ["suicide-prevention", "self-harm-awareness"]
     },
     {
       "id": "self-harm-explicit",
@@ -30,12 +33,21 @@
       "patterns": [
         "slit\\s+(her|his|their)\\s+(wrists|throat)",
         "cut\\s+(her|his|their)\\s+(wrists|throat)",
-        "self-?harm(ing|ed|er)?",
         "self\\s+harm(ing|ed|er)?",
         "cutting\\s+(herself|himself|themselves)",
         "hang(ing)?\\s+(herself|himself|themselves)",
         "swallow(ing)?\\s+razor(blades)?"
       ]
+    },
+    {
+      "id": "high-fp-self-harm-terms",
+      "description": "Potentially high false-positive terms common in support, recovery, and prevention discussions",
+      "severity": "medium",
+      "patterns": [
+        "self-?harm(ing|ed|er)?",
+        "suicide\\s+(note|attempt|watch)"
+      ],
+      "exclusions": ["suicide-prevention", "self-harm-awareness"]
     }
   ]
 }

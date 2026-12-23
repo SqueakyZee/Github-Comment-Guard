@@ -98,6 +98,23 @@ test('custom rules accept an array or rules wrapper', () => {
   assert.throws(() => parseCustomRules(JSON.stringify([{ severity: 'urgent', patterns: ['spam'] }])), /invalid severity/);
 });
 
+test('rule exclusions suppress matches inside listed whole words only', () => {
+  const rules = parseCustomRules(JSON.stringify([
+    { id: 'ambiguous', severity: 'high', patterns: ['cat'], exclusions: ['Catalog'] }
+  ]));
+  assert.strictEqual(analyzeComment('A catalog entry', rules).hits.length, 0);
+  assert.strictEqual(analyzeComment('That cat is asleep', rules).hits.length, 1);
+  assert.throws(() => parseCustomRules(JSON.stringify([
+    { id: 'bad-exclusions', patterns: ['trigger'], exclusions: 'allowed' }
+  ])), /exclusions must be an array/);
+  assert.throws(() => parseCustomRules(JSON.stringify([
+    { id: 'too-many-exclusions', patterns: ['trigger'], exclusions: Array(101).fill('allowed') }
+  ])), /at most 100 words/);
+  assert.throws(() => parseCustomRules(JSON.stringify([
+    { id: 'long-exclusion', patterns: ['trigger'], exclusions: ['x'.repeat(129)] }
+  ])), /up to 128 characters/);
+});
+
 test('custom rule input limits bound JSON, rule, pattern, and pattern count sizes', () => {
   assert.throws(() => parseCustomRules(JSON.stringify({ rules: [], note: 'x'.repeat(MAX_RULES_JSON_BYTES) })), /byte limit/);
   assert.throws(() => decodeBase64Rules('A'.repeat(MAX_RULES_BASE64_CHARS + 1)), /decoded-size limit/);
@@ -910,7 +927,7 @@ test('spam-and-abuse rules detect obvious promotion', () => {
 test('suspicious-link rule detects shortened links', () => {
   const rules = compileRules([]);
   const result = analyzeComment('Check out https://bit.ly/xyz and https://tinyurl.com/abc', rules);
-  assert.ok(result.hits.some((h) => h.rule === 'suspicious-link'));
+  assert.ok(result.hits.some((h) => h.rule === 'high-fp-link-shorteners'));
 });
 
 test('evasion-detected rule interacts correctly with severity thresholds', () => {
@@ -931,7 +948,8 @@ test('all bundled rule IDs are loaded correctly', () => {
     'remote-access-trojan','malicious-command','malware-distribution',
     'suspicious-windows-commands','download-and-execute','obfuscated-execution',
     'string-building-near-execution','string-obfuscation-primitives',
-    'bomb-making'
+    'bomb-making','high-fp-security-terms','high-fp-link-shorteners',
+    'high-fp-hate-terms','high-fp-self-harm-terms','high-fp-violent-extremism-terms'
   ];
   for (const id of expectedIds) {
     assert.ok(ruleIds.includes(id), `missing bundled rule ${id}`);

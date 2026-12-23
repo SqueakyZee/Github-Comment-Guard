@@ -37,9 +37,16 @@
       "description": "Known malicious or suspicious link shorteners and hosts",
       "severity": "medium",
       "patterns": [
-        "https?://(bit\\.ly|tinyurl\\.com|t\\.co|is\\.gd|goo\\.gl|ow\\.ly|cutt\\.ly|rb\\.gy|shorturl\\.at|tiny\\.cc|rebrand\\.ly|shorte\\.st|adf\\.ly|bc\\.vc)/",
         "https?://[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}",
         "https?://[a-z0-9-]{20,}\\.(xyz|top|club|online|site|icu|buzz|monster|rest)"
+      ]
+    },
+    {
+      "id": "high-fp-link-shorteners",
+      "description": "Common link shorteners that can be used for either legitimate or suspicious links",
+      "severity": "low",
+      "patterns": [
+        "https?://(bit\\.ly|tinyurl\\.com|t\\.co|is\\.gd|goo\\.gl|ow\\.ly|cutt\\.ly|rb\\.gy|shorturl\\.at|tiny\\.cc|rebrand\\.ly|shorte\\.st|adf\\.ly|bc\\.vc)/"
       ]
     },
     {

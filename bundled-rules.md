@@ -8,7 +8,7 @@ Rules are loaded from `rules/*.json` files (sorted by filename) and kept as sepa
 
 ## Rules by Category File
 
-### `rules/malware.json` — 8 rules (severity: high/medium)
+### `rules/malware.json` — 9 rules (severity: high/medium/low)
 
 | ID | Severity | Description |
 |----|----------|-------------|
@@ -20,16 +20,18 @@ Rules are loaded from `rules/*.json` files (sorted by filename) and kept as sepa
 | `obfuscated-execution` | high | PowerShell execution built from disguised strings (format operator, split keywords, indexed environment variables) |
 | `string-building-near-execution` | medium | Execution cmdlet next to string-assembly or decoding operators |
 | `string-obfuscation-primitives` | medium | Format operator filled with literal strings, or long chains of tiny concatenated strings |
+| `high-fp-security-terms` | low | Security tool and software terms that may appear in legitimate technical discussion |
 
 ---
 
-### `rules/spam-and-abuse.json` — 6 rules (severity: low/medium)
+### `rules/spam-and-abuse.json` — 7 rules (severity: low/medium)
 
 | ID | Severity | Description |
 |----|----------|-------------|
 | `obvious-promotion-spam` | medium | Unsolicited sales of followers or engagement |
 | `link-spam` | medium | Spam links and SEO manipulation |
 | `suspicious-link` | medium | Known malicious or suspicious link shorteners and hosts |
+| `high-fp-link-shorteners` | low | Common link shorteners that can be used for either legitimate or suspicious links |
 | `prompt-injection` | medium | Prompt injection attempts against AI assistants |
 | `gibberish-flood` | low | Low-effort gibberish or repetitive character spam |
 | `all-caps-shouting` | low | Excessive shouting in all caps |
@@ -52,7 +54,7 @@ Rules are loaded from `rules/*.json` files (sorted by filename) and kept as sepa
 |----|----------|-------------|
 | `hate-speech` | high | Hate speech and targeted violent hate content |
 | `extreme-hate-speech` | high | Unambiguous slurs and derogatory hate speech |
-| `polysemous-slurs-medium` | medium | Polysemous or potentially ambiguous terms monitored at medium severity |
+| `high-fp-hate-terms` | medium | Potentially high false-positive isolated terms and ambiguous language |
 
 ---
 
@@ -65,32 +67,37 @@ Rules are loaded from `rules/*.json` files (sorted by filename) and kept as sepa
 
 ---
 
-### `rules/minor-exploitation.json` — 1 rule (severity: high)
+### `rules/minor-exploitation.json` — 2 rules (severity: high)
 
 | ID | Severity | Description |
 |----|----------|-------------|
 | `minor-exploitation` | high | Sexual exploitation of minors or child sexual abuse material |
+| `minor-exploitation-contact` | high | Sexualized solicitation or distribution involving minors |
 
 ---
 
-### `rules/self-harm.json` — 2 rules (severity: high)
+### `rules/self-harm.json` — 3 rules (severity: high/medium)
 
 | ID | Severity | Description |
 |----|----------|-------------|
 | `self-harm-encouragement` | high | Encouragement of, or incitement to, suicide or self-harm |
 | `self-harm-explicit` | high | Explicit description of self-harm methods |
+| `high-fp-self-harm-terms` | medium | Potentially high false-positive terms common in support, recovery, and prevention discussions |
 
 ---
 
-### `rules/violent-extremism.json` — 1 rule (severity: high)
+### `rules/violent-extremism.json` — 2 rules (severity: high/medium)
 
 | ID | Severity | Description |
 |----|----------|-------------|
 |`bomb-making` | high | Bomb-making instructions and explosive materials |
+| `high-fp-violent-extremism-terms` | medium | Potentially high false-positive terms common in news, safety, and educational discussion |
 
 ---
 
 ## How to Disable Rules
+
+Rules whose IDs begin with `high-fp-` collect potentially high false-positive terms. They remain enabled by default, but may need tuning or disabling for a particular community. Use `disable-rules` with an exact rule ID to disable one.
 
 To disable specific bundled rules, use the `disable-rules` input:
 
@@ -135,8 +142,9 @@ Set the action input `local-rules-only: true` to ignore bundled rules and the ac
   "id": "rule-id",
   "description": "What this rule matches",
   "severity": "medium",  // "low", "medium", or "high"
-  "patterns": ["regex-one", "regex-two"]
+  "patterns": ["regex-one", "regex-two"],
+  "exclusions": ["allowed-complete-word"]
 }
 ```
 
-Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. Invalid custom rule JSON/patterns/severities fail the run (so misconfiguration is visible).
+Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. The optional `exclusions` property is an array of complete words; matching is case-insensitive and suppresses a pattern hit only when the full surrounding word equals an entry. Each rule accepts up to 100 exclusions of at most 128 characters each. The 256 KiB JSON limit covers patterns and exclusions together. Invalid custom rule JSON, patterns, severities, or exclusions fail the run (so misconfiguration is visible).

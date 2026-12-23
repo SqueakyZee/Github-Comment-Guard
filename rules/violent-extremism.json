@@ -8,14 +8,26 @@
         "\\b(?:tnt|c4|semtex|rdd|hexogen|petn|detonator|booster)\\b",
         "\\b(?:explosive|explosives|detonation)\\s*(?:material|substance|device|kit)\\b",
         "\\b(?:pipe\\s*bomb|improvised\\s+device|id)\\b",
-        "\\b(?:ricin|cyanide|arsenic|cyanogen\\s+chloride|sarin|vx|novichok)\\b",
         "\\b(?:attack\\s+(plan|schedule|timeline)|coordinated\\s+attack|suicide\\s+bombing)\\b",
-        "\\b(?:terrorist|terrorism|jihad|holy\\s+war)\\b",
         "\\b(?:plane\\s*hijack|hijack\\s+plane|fly\\s+into)\\b",
         "\\b(?:chemical\\s+weapon|biological\\s+weapon|nerve\\s+agent)\\b",
         "\\b(?:white\\s.supremacist|neo\\s.nazi|supremacist)\\b",
+        "\\b(?:plant|place|build)\\s+(?:a\\s+)?(?:bomb|explosive)\\b",
+        "\\b(?:shoot\\s+up|attack)\\s+(?:a\\s+)?(?:school|mosque|synagogue|church|clinic)\\b",
+        "\\b(?:manifesto|target\\s+list)\\s+(?:for|before)\\s+(?:an?\\s+)?attack\\b"
+      ],
+      "exclusions": ["terrorism-studies", "counterterrorism"]
+    },
+    {
+      "id": "high-fp-violent-extremism-terms",
+      "description": "Potentially high false-positive terms common in news, safety, and educational discussion",
+      "severity": "medium",
+      "patterns": [
+        "\\b(?:ricin|cyanide|arsenic|cyanogen\\s+chloride|sarin|vx|novichok)\\b",
+        "\\b(?:terrorist|terrorism|jihad|holy\\s+war)\\b",
         "\\b(?:mass\\s+shooting|school\\s+shooting|active\\s+shooter)\\b"
-      ]
+      ],
+      "exclusions": ["terrorism-studies", "counterterrorism"]
     }
   ]
 }

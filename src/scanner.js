@@ -37,6 +37,15 @@ function extractSnippet(content, index, length) {
   return snippet;
 }
 
+function isExcludedWord(text, index, length, exclusions) {
+  if (!exclusions || exclusions.length === 0) return false;
+  let start = index;
+  let end = index + length;
+  while (start > 0 && /[\p{L}\p{N}_]/u.test(text[start - 1])) start -= 1;
+  while (end < text.length && /[\p{L}\p{N}_]/u.test(text[end])) end += 1;
+  return exclusions.includes(text.slice(start, end).toLocaleLowerCase('en-US'));
+}
+
 // Runs every rule against one piece of text.
 function scanText(content, rules, maxReportedHits = 20) {
   const text = String(content || '');
@@ -48,6 +57,10 @@ function scanText(content, rules, maxReportedHits = 20) {
       let match;
       while ((match = pattern.exec(text)) !== null) {
         if (match[0].length > 0) {
+          if (isExcludedWord(text, match.index, match[0].length, rule.exclusions)) {
+            if (pattern.lastIndex === match.index) pattern.lastIndex += 1;
+            continue;
+          }
           hits.push({
             rule: rule.id,
             description: rule.description,

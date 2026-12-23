@@ -205,18 +205,23 @@ This makes it easy to:
 
 ### Rule format
 
-Custom rule inputs are bounded to 256 KiB of JSON, 100 rules per source, 20 patterns per rule, and 1024 characters per pattern. These limits bound parsing and regex compilation work. Static ReDoS screening is heuristic, so worker isolation and per-comment timeouts remain necessary for patterns it does not recognize.
+Custom rule inputs are bounded to 256 KiB of JSON, 100 rules per source, 20 patterns per rule, 1024 characters per pattern, 100 exclusions per rule, and 128 characters per exclusion. The JSON size limit applies to the complete input, including exclusions. These limits bound parsing and regex compilation work. Static ReDoS screening is heuristic, so worker isolation and per-comment timeouts remain necessary for patterns it does not recognize.
+
+Rules may include an optional `exclusions` array of complete words. If a pattern matches inside one of those exact surrounding words, the match is ignored. Exclusions are case-insensitive and checked against the full Unicode letter/number/underscore word containing the match. Each rule accepts up to 100 exclusions of at most 128 characters each; the existing 256 KiB JSON limit also applies to the complete rule set, including exclusions.
+
+Bundled rules whose IDs begin with `high-fp-` collect potentially high false-positive terms into separately configurable rules. They stay enabled by default. Review or disable them individually with the `disable-rules` input if their matching behavior does not fit your community.
 
 ```json
 {
   "id": "rule-id",
   "description": "What this rule matches",
   "severity": "medium",
-  "patterns": ["regex-one", "regex-two"]
+  "patterns": ["regex-one", "regex-two"],
+  "exclusions": ["allowed-complete-word"]
 }
 ```
 
-Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. Invalid custom rule JSON/patterns/severities fail the run (so misconfiguration is visible). Invalid repo config rules are skipped with a warning. Patterns that look like catastrophic-backtracking (ReDoS) vectors — for example nested quantifiers such as `(a+)+` or ambiguous alternation under an unbounded quantifier such as `(x|xx)+` — are rejected by the same gate: in strict sources (custom `rules` / `rules-base64`) the run fails with a `ReDoS risk` error, while in lenient sources (repo config and bundled rules) the offending rule is skipped with a warning.
+Rules may be provided as a JSON array or as `{ "rules": [ ... ] }`. Invalid custom rule JSON, patterns, severities, or exclusions fail the run (so misconfiguration is visible). Invalid repo config rules are skipped with a warning. Patterns that look like catastrophic-backtracking (ReDoS) vectors — for example nested quantifiers such as `(a+)+` or ambiguous alternation under an unbounded quantifier such as `(x|xx)+` — are rejected by the same gate: in strict sources (custom `rules` / `rules-base64`) the run fails with a `ReDoS risk` error, while in lenient sources (repo config and bundled rules) the offending rule is skipped with a warning.
 
 ### Disabling Bundled Rules
 

@@ -21,7 +21,9 @@
         "liquid\\s+lsd\\s+for\\s+sale",
         "mdma\\s+crystals\\s+for\\s+sale",
         "pure\\s+cocaine\\s+for\\s+sale",
-        "fentanyl\\s+patches?\\s+for\\s+sale"
+        "fentanyl\\s+patches?\\s+for\\s+sale",
+        "ship\\s+(?:cocaine|heroin|meth|fentanyl|mdma)\\s+(?:discreetly|worldwide|internationally)",
+        "pills?\\s+(?:no\\s+prescription|without\\s+(?:a\\s+)?prescription)\\s+(?:shipping|delivery)"
       ]
     },
     {
@@ -41,7 +43,9 @@
         "fullz\\s+(for\\s+sale|shop|database)",
         "stolen\\s+paypal\\s+accounts?",
         "cracked\\s+netflix\\s+accounts?",
-        "hacked\\s+accounts?\\s+for\\s+sale"
+        "hacked\\s+accounts?\\s+for\\s+sale",
+        "sell\\s+(?:stolen|leaked)\\s+(?:credentials|personal\\s+data|customer\\s+data)",
+        "(?:buy|sell)\\s+(?:unregistered|untraceable)\\s+(?:firearms?|explosives?)\\b"
       ]
     }
   ]

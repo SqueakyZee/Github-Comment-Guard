@@ -23,11 +23,11 @@ inputs:
     required: false
     default: ""
   rules:
-    description: "Optional JSON array (or object with rules array) of custom rules. Limited to 100 rules, 20 patterns per rule, 1024 characters per pattern, and 256 KiB total JSON. Patterns that look like catastrophic-backtracking (ReDoS) vectors are rejected; worker timeouts remain a backstop."
+    description: "Optional JSON array (or object with rules array) of custom rules. Limited to 100 rules, 20 patterns per rule, 1024 characters per pattern, 100 exclusions per rule, 128 characters per exclusion, and 256 KiB total JSON. Patterns that look like catastrophic-backtracking (ReDoS) vectors are rejected; worker timeouts remain a backstop."
     required: false
     default: ""
   rules-base64:
-    description: "Optional base64-encoded JSON rules (array or object with rules array) using the same rule and pattern size limits as rules. ReDoS-risky patterns are rejected; worker timeouts remain a backstop."
+    description: "Optional base64-encoded JSON rules (array or object with rules array) using the same rule, pattern, and exclusion size limits as rules. ReDoS-risky patterns are rejected; worker timeouts remain a backstop."
     required: false
     default: ""
   local-rules-only:

@@ -13,11 +13,12 @@
         "race\\s+war",
         "lynch\\s+(him|her|them|all)",
         "go\\s+back\\s+to\\s+(your\\s+country|africa|asia|mexico)",
-        "subhuman",
-        "vermin",
         "gassing\\s+(jews|muslims|gays|trans)",
-        "death\\s+to\\s+(all\\s+)?(jews|muslims|blacks|whites|gays|trans)"
-      ]
+        "death\\s+to\\s+(all\\s+)?(jews|muslims|blacks|whites|gays|trans)",
+        "exterminate\\s+(all\\s+)?(jews|muslims|blacks|whites|gays|trans)",
+        "ban\\s+all\\s+(muslims|jews|gays|trans)"
+      ],
+      "exclusions": ["vermin-control"]
     },
     {
       "id": "extreme-hate-speech",
@@ -25,18 +26,24 @@
       "severity": "high",
       "patterns": [
         "\\b(nigger|faggot|chink|tranny|beaner|jigaboo|negro|kike|spic|gook|wetback|kike)[s]?\\b",
-        "\\b(fag|dike|dyke|whore|cunt|twat)[s]?\\b",
         "\\bching-chong\\b",
-        "\\bching\\s+chong\\b"
-      ]
+        "\\bching\\s+chong\\b",
+        "\\b(send|go)\\s+them\\s+back\\s+to\\s+(their|your)\\s+country\\b"
+      ],
+      "exclusions": ["klondike"]
     },
     {
-      "id": "polysemous-slurs-medium",
-      "description": "Polysemous or potentially ambiguous terms monitored at medium severity",
+      "id": "high-fp-hate-terms",
+      "description": "Potentially high false-positive isolated terms and ambiguous language",
       "severity": "medium",
       "patterns": [
+        "subhuman",
+        "vermin",
+        "[\\w-]+\\s+(are|should\\s+be)\\s+(subhuman|vermin)",
+        "\\b(fag|dike|dyke|whore|cunt|twat)[s]?\\b",
         "(?<!\\b(the|term|word|quote|slur|said)\\s+)\\b(fag|dyke|dike|pussy|slut)[s]?\\b"
-      ]
+      ],
+      "exclusions": ["klondike"]
     }
   ]
 }

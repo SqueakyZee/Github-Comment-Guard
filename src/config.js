@@ -110,6 +110,20 @@ function compileRuleItem(item, index, source, { strict = true, log = () => {} } 
     }
   }
 
+  const exclusionsInput = item.exclusions === undefined ? [] : item.exclusions;
+  if (!Array.isArray(exclusionsInput) || exclusionsInput.some((word) => typeof word !== 'string' || !word.trim())) {
+    const msg = `${source} rule ${index + 1} exclusions must be an array of non-empty words.`;
+    if (strict) throw new Error(msg);
+    log(`[comment-guard] warning: ${msg}\n`);
+    return null;
+  }
+  if (exclusionsInput.length > 100 || exclusionsInput.some((word) => word.length > 128)) {
+    const msg = `${source} rule ${index + 1} exclusions may contain at most 100 words of up to 128 characters each.`;
+    if (strict) throw new Error(msg);
+    log(`[comment-guard] warning: ${msg}\n`);
+    return null;
+  }
+
   const severityInput = item.severity === undefined ? 'medium' : item.severity;
   const normalizedSeverity = typeof severityInput === 'string' ? severityInput.toLowerCase().trim() : '';
   if (SEVERITY_ORDER[normalizedSeverity] === undefined) {
@@ -123,7 +137,8 @@ function compileRuleItem(item, index, source, { strict = true, log = () => {} } 
     id: trimStr(item.id) || `rule-${index + 1}`,
     description: trimStr(item.description) || trimStr(item.id) || `Rule ${index + 1}`,
     severity: normalizedSeverity,
-    patterns
+    patterns,
+    exclusions: exclusionsInput.map((word) => word.trim().toLocaleLowerCase('en-US'))
   };
 }
 

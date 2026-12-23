@@ -20,8 +20,13 @@
         "cc\\s*(dump|checker|gen)\\b",
         "fullz",
         "bank\\s*drop",
-        "money\\s*mule"
-      ]
+        "money\\s*mule",
+        "verify\\s+your\\s+(account|wallet)\\s+(now|immediately)",
+        "send\\s+(me\\s+)?(your\\s+)?(password|login|verification\\s+code)",
+        "share\\s+your\\s+(seed\\s+phrase|recovery\\s+phrase|private\\s+key)",
+        "support\\s+team\\s+will\\s+never\\s+ask"
+      ],
+      "exclusions": ["passwordmanager", "tokenizer"]
     },
     {
       "id": "crypto-scam",
@@ -42,8 +47,12 @@
         "mint\\s*now\\s*(and\\s*)?(get|receive)",
         "investment\\s*(opportunity|plan|scheme)",
         "forex\\s*(signals?|trading|profit)",
-        "binary\\s*(options?|trading)"
-      ]
+        "binary\\s*(options?|trading)",
+        "guaranteed\\s+(daily|weekly|monthly)\\s+(profit|returns?)",
+        "connect\\s+your\\s+wallet\\s+to\\s+claim",
+        "recover\\s+your\\s+wallet\\s+by\\s+(sending|sharing)\\s+(the\\s+)?(seed|phrase|key)"
+      ],
+      "exclusions": ["cryptography", "wallets"]
     },
     {
       "id": "severe-harassment",
@@ -59,8 +68,13 @@
         "swat(ted|ing)?\\s+(him|her|them|you)",
         "personal\\s+(address|phone|number)\\s+of",
         "home\\s+address\\s+(is|of)",
-        "rape\\s+(threat|joke)"
-      ]
+        "rape\\s+(threat|joke)",
+        "i\\s+know\\s+where\\s+you\\s+live",
+        "i\\s+will\\s+find\\s+you",
+        "post(ing)?\\s+(your|their)\\s+(address|phone\\s+number|workplace)",
+        "send\\s+people\\s+to\\s+(your|their)\\s+(home|house|work)"
+      ],
+      "exclusions": ["threatmodel"]
     }
   ]
 }
