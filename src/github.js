@@ -11,13 +11,29 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function apiRoot(apiUrl) {
+function apiRoot(apiUrl, serverUrl = process.env.GITHUB_SERVER_URL) {
   const root = trimStr(apiUrl) || 'https://api.github.com';
   const parsed = new URL(root);
   if (parsed.protocol !== 'https:') {
     throw new Error('api-url must use HTTPS so the token is never sent in cleartext.');
   }
-  return root.replace(/\/+$/, '');
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error('api-url must not contain credentials, a query, or a fragment.');
+  }
+  const githubApiOrigin = 'https://api.github.com';
+  let trustedOrigin = githubApiOrigin;
+  if (serverUrl) {
+    try {
+      const server = new URL(serverUrl);
+      if (server.protocol === 'https:') trustedOrigin = server.origin;
+    } catch {}
+  }
+  const allowedOrigins = new Set([githubApiOrigin]);
+  if (trustedOrigin !== 'https://github.com') allowedOrigins.add(trustedOrigin);
+  if (!allowedOrigins.has(parsed.origin)) {
+    throw new Error(`api-url host must be ${githubApiOrigin} or match the GitHub Enterprise GITHUB_SERVER_URL host (${trustedOrigin}).`);
+  }
+  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
 }
 
 function buildHeaders(token, extra = {}) {
@@ -205,8 +221,7 @@ async function cleanupModerationReplyForDeletedComment({
   repo,
   event,
   selfLogin,
-  log = () => {},
-  beforeDelete = () => {}
+  log = () => {}
 }) {
   if (!token) {
     log('[comment-guard] no token available; cannot clean up a moderation report for the deleted comment.\n');
@@ -242,7 +257,6 @@ async function cleanupModerationReplyForDeletedComment({
   let cleaned = 0;
   for (const report of reports) {
     try {
-      await beforeDelete();
       const deleted = await deleteIssueComment(fetchImpl, token, apiUrl, repo, report.id);
       if (deleted) {
         cleaned += 1;
@@ -263,29 +277,6 @@ async function postComment(fetchImpl, token, apiUrl, repo, issueNumber, body) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ body })
   });
-}
-
-async function checkIssueCommentPermission({ fetchImpl, token, apiUrl, repo, issueNumber, log = () => {} }) {
-  const probe = `<!-- comment-guard-permission-probe: ${issueNumber} -->`;
-  let created;
-  try {
-    created = await postComment(fetchImpl, token, apiUrl, repo, issueNumber, probe);
-  } catch (error) {
-    log(`[comment-guard] warning: token permission check failed to post a probe comment (${error.message}). The token may lack "issues: write" permission; restrict workflow permissions to the minimum required scopes.\n`);
-    return false;
-  }
-  const probeId = created && created.id;
-  if (!probeId) {
-    log('[comment-guard] warning: token permission check created a probe comment but no comment id was returned; verify the probe was not left behind.\n');
-    return true;
-  }
-  try {
-    await deleteIssueComment(fetchImpl, token, apiUrl, repo, probeId);
-    return true;
-  } catch (error) {
-    log(`[comment-guard] warning: token permission check could not delete its own probe comment ${probeId} (${error.message}); the probe may remain in the repository.\n`);
-    return true;
-  }
 }
 
 async function fetchRecentComments(fetchImpl, token, apiUrl, repo, limit) {
@@ -347,6 +338,5 @@ module.exports = {
   hasAlreadyModerated,
   cleanupModerationReplyForDeletedComment,
   postComment,
-  checkIssueCommentPermission,
   fetchRecentComments
 };

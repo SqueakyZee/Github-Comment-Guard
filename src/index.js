@@ -50,7 +50,6 @@ const {
   hasAlreadyModerated,
   cleanupModerationReplyForDeletedComment,
   postComment,
-  checkIssueCommentPermission,
   fetchRecentComments
 } = require('./github');
 
@@ -203,6 +202,7 @@ async function main({
   const maxComments = parsePositiveInt(getInput('max-comments', env) || repoConfig.settings['max-comments'], MAX_COMMENTS_DEFAULT, 1, 1000);
   const maxReportedHits = parsePositiveInt(getInput('max-reported-hits', env) || repoConfig.settings['max-reported-hits'], MAX_REPORTED_HITS_DEFAULT, 1, 1000);
   const proximityWindow = parsePositiveInt(getInput('proximity-window', env) || repoConfig.settings['proximity-window'], PROXIMITY_WINDOW_DEFAULT, 1, 1000);
+  const poolSize = parsePositiveInt(getInput('pool-size', env) || repoConfig.settings['pool-size'], 2, 1, 10);
   const commentAgeHours = parsePositiveInt(getInput('comment-age-hours', env) || repoConfig.settings['comment-age-hours'], DEFAULT_COMMENT_AGE_HOURS, 1, 8760);
   const ownerFilter = (getInput('owner', env) || trimStr(repoConfig.settings.owner)).toLowerCase();
   const dryRun = String(getInput('dry-run', env) || '').toLowerCase() === 'true';
@@ -241,14 +241,6 @@ async function main({
     ? await getAuthenticatedUser(fetchImpl, token, apiUrl)
     : '';
 
-  let probeChecked = false;
-  async function probeWritePermission() {
-    if (probeChecked || action === 'flag' || !token || dryRun) return;
-    probeChecked = true;
-    const probeIssue = issueNumberFromComment(event && event.comment, event) || '1';
-    await checkIssueCommentPermission({ fetchImpl, token, apiUrl, repo, issueNumber: probeIssue, log });
-  }
-
   if (event && event.action === 'deleted') {
     if (dryRun) {
       log('[comment-guard] dry-run enabled; skipping moderation-report cleanup for the deleted comment\n');
@@ -268,8 +260,7 @@ async function main({
       repo,
       event,
       selfLogin,
-      log,
-      beforeDelete: probeWritePermission
+      log
     });
     writeOutputs({ ...skipped, moderated: cleaned }, env);
     return;
@@ -296,9 +287,28 @@ async function main({
 
   log(`[comment-guard] v${VERSION} · repo=${repo} · action=${action} · min-severity=${severity} · rules=${rules.length}\n`);
 
-  const pool = (comments.length > 1)
-    ? new ScanWorkerPool(path.join(__dirname, 'scan-worker.js'), { size: 2, rules, maxReportedHits, proximityWindow })
+  const scanCandidates = comments.filter((comment) => comment
+    && isCommentWithinAge(comment, commentAgeHours)
+    && !isOwnBotAuthor(comment, selfLogin)
+    && !isTrustedAuthor(comment, trusted)
+    && typeof comment.body === 'string');
+  const pool = (scanCandidates.length > 1)
+    ? new ScanWorkerPool(path.join(__dirname, 'scan-worker.js'), { size: poolSize, rules, maxReportedHits, proximityWindow })
     : null;
+
+  const scanResults = new Map();
+  try {
+    if (pool) {
+      await Promise.all(scanCandidates.map(async (comment) => {
+        scanResults.set(comment, await pool.scan(comment.body, scanTimeoutMs));
+      }));
+    } else if (scanCandidates.length === 1) {
+      const comment = scanCandidates[0];
+      scanResults.set(comment, await analyzeCommentWithTimeout(comment.body, rules, scanTimeoutMs, maxReportedHits, proximityWindow));
+    }
+  } finally {
+    if (pool) await pool.drain();
+  }
 
   for (const comment of comments) {
     if (!comment) continue;
@@ -307,7 +317,6 @@ async function main({
     if (isOwnBotAuthor(comment, selfLogin)) {
       if (hasEventComment) {
         log(`[comment-guard] skipped comment ${comment.id || '?'} (own bot comment)\n`);
-        if (pool) await pool.drain();
         writeOutputs(skipped, env);
         return;
       }
@@ -316,7 +325,6 @@ async function main({
     if (isTrustedAuthor(comment, trusted)) {
       if (hasEventComment) {
         log(`[comment-guard] skipped @${author} (${String(comment.author_association || '').toUpperCase()})\n`);
-        if (pool) await pool.drain();
         writeOutputs(skipped, env);
         return;
       }
@@ -325,9 +333,7 @@ async function main({
     if (typeof comment.body !== 'string') continue;
 
     scanned += 1;
-    const result = pool
-      ? await pool.scan(comment.body, scanTimeoutMs)
-      : await analyzeCommentWithTimeout(comment.body, rules, scanTimeoutMs, maxReportedHits, proximityWindow);
+    const result = scanResults.get(comment);
     if (result.timedOut) {
       log(`::warning title=Comment Guard::scan of comment ${comment.id || '?'} exceeded ${scanTimeoutMs} ms; treated as hostile\n`);
     }
@@ -350,7 +356,6 @@ async function main({
     }
 
     if (action === 'delete') {
-      await probeWritePermission();
       try {
         const deleted = await deleteComment(fetchImpl, token, apiUrl, repo, comment, eventName);
         if (deleted) {
@@ -387,12 +392,9 @@ async function main({
       commentId: comment.id
     }, customTemplate);
 
-    await probeWritePermission();
     await postComment(fetchImpl, token, apiUrl, repo, issueNumber, report);
     moderated += 1;
   }
-
-  if (pool) await pool.drain();
 
   const levelName = Object.keys(SEVERITY_ORDER).find((k) => SEVERITY_ORDER[k] === topLevel) || 'low';
   const summary = {
@@ -423,7 +425,6 @@ module.exports = {
   apiJson,
   apiRoot,
   buildReport,
-  checkIssueCommentPermission,
   cleanupModerationReplyForDeletedComment,
   compileRules,
   decodeBase64Rules,

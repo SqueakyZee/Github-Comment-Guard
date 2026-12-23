@@ -28,6 +28,18 @@ test('ScanWorkerPool reuses workers', async () => {
   await pool.drain();
 });
 
+test('ScanWorkerPool runs submitted scans across its configured worker count', async () => {
+  const pool = new ScanWorkerPool(path.join(__dirname, '..', 'src', 'scan-worker.js'), { size: 3, rules });
+  const results = await Promise.all([
+    pool.scan('badword one', 2000),
+    pool.scan('badword two', 2000),
+    pool.scan('badword three', 2000)
+  ]);
+  assert.strictEqual(pool.workers.length, 3);
+  assert.deepStrictEqual(results.map((result) => result.hits.length), [1, 1, 1]);
+  await pool.drain();
+});
+
 test('ScanWorkerPool handles timeouts by replacing workers', async () => {
   const pool = new ScanWorkerPool(path.join(__dirname, '..', 'src', 'scan-worker.js'), { size: 1, rules });
   // catastrophic regex built directly

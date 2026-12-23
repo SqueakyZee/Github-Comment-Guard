@@ -63,11 +63,11 @@ inputs:
     required: false
     default: "2000"
   pool-size:
-    description: "Number of worker threads to reuse across comments in sweep mode (1-10). Default 2. Higher values reduce per-comment latency at the cost of more concurrent workers."
+    description: "Maximum number of comments scanned concurrently in sweep mode (1-10). Default 2."
     required: false
     default: "2"
   api-url:
-    description: "GitHub API base URL (HTTPS only; useful for GitHub Enterprise Server)"
+    description: "GitHub API base URL. HTTPS and either api.github.com or the GITHUB_SERVER_URL host are required."
     required: false
     default: ""
   dry-run:

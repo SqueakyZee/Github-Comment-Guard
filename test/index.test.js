@@ -262,8 +262,11 @@ test('buildReport and issue extraction work', () => {
 
 test('api-url must be HTTPS', () => {
   assert.strictEqual(apiRoot(''), 'https://api.github.com');
-  assert.strictEqual(apiRoot('https://ghe.example.com/api/v3/'), 'https://ghe.example.com/api/v3');
+  assert.strictEqual(apiRoot('https://ghe.example.com/api/v3/', 'https://ghe.example.com'), 'https://ghe.example.com/api/v3');
   assert.throws(() => apiRoot('http://ghe.example.com/api/v3'), /HTTPS/);
+  assert.throws(() => apiRoot('https://attacker.example/api/v3', 'https://github.com'), /host must be/);
+  assert.throws(() => apiRoot('https://user:pass@api.github.com'), /credentials/);
+  assert.throws(() => apiRoot('https://api.github.com?redirect=elsewhere'), /query/);
   assert.throws(() => apiRoot('not a url'));
 });
 
@@ -382,21 +385,10 @@ test('apiFetch applies the same retry behavior to raw responses', async () => {
   assert.strictEqual(calls, 3);
 });
 
-test('a 429 on the permission probe is retried and the run still moderates', async () => {
-  let probePosts = 0;
+test('moderation writes directly without posting a permission probe', async () => {
   const fetchImpl = async (url, options) => {
     const u = String(url);
     const method = options && options.method;
-    if (method === 'POST' && u.endsWith('/issues/1/comments') && !String(options.body || '').includes('comment-guard-ref')) {
-      probePosts += 1;
-      if (probePosts === 1) {
-        return { ok: false, status: 429, statusText: 'Too Many Requests', headers: { 'retry-after': '0' }, text: async () => 'secondary rate limit' };
-      }
-      return { ok: true, status: 201, statusText: 'Created', text: async () => JSON.stringify({ id: 424242 }) };
-    }
-    if (method === 'DELETE' && u.endsWith('/issues/comments/424242')) {
-      return { ok: true, status: 204, statusText: 'No Content', text: async () => '' };
-    }
     if (!method && u.includes('/issues/1/comments?')) {
       return { ok: true, status: 200, statusText: 'OK', text: async () => '[]' };
     }
@@ -419,8 +411,9 @@ test('a 429 on the permission probe is retried and the run still moderates', asy
   });
   assert.strictEqual(outputs.flagged, '1');
   assert.strictEqual(outputs.moderated, '1');
-  assert.strictEqual(probePosts, 2, 'probe was retried once after the 429');
-  assert.strictEqual(calls.length, 6);
+  const posts = calls.filter((call) => call.options.method === 'POST');
+  assert.strictEqual(posts.length, 1);
+  assert.match(posts[0].options.body, /comment-guard-ref: 123/);
 });
 
 test('trusted author associations are parsed and matched', () => {
@@ -505,44 +498,13 @@ test('comment mode posts a moderation comment with marker', async () => {
   assert.ok(post);
 });
 
-test('token permission check posts and deletes a probe comment in write mode', async () => {
-  const { calls, outputs } = await runAction({
-    env: { INPUT_ACTION: 'comment', INPUT_TOKEN: 't' },
-    event: { action: 'created', issue: { number: 1 }, comment: { id: 123, body: 'Buy followers today', user: { login: 'spammer' }, author_association: 'NONE', issue_url: 'https://api.github.com/repos/octo/repo/issues/1' } },
-    fetchImpl: async (url, options) => {
-      if (String(url).endsWith('/issues/1/comments') && options.method === 'POST') {
-        return { ok: true, status: 201, statusText: 'Created', text: async () => JSON.stringify({ id: 424242 }) };
-      }
-      if (String(url).includes('/issues/1/comments?') && !options.method) {
-        return { ok: true, status: 200, statusText: 'OK', text: async () => '[]' };
-      }
-      if (String(url).endsWith('/issues/comments/424242') && options.method === 'DELETE') {
-        return { ok: true, status: 204, statusText: 'No Content', text: async () => '' };
-      }
-      return { ok: true, status: 204, statusText: 'No Content', text: async () => '' };
-    }
-  });
-  assert.strictEqual(outputs.action, 'comment');
-  assert.strictEqual(outputs.flagged, '1');
-  assert.strictEqual(outputs.moderated, '1');
-  const probePost = calls.find((c) => c.options.method === 'POST' && String(c.options.body || '').includes('comment-guard-permission-probe'));
-  assert.ok(probePost, 'permission probe comment was posted');
-  const probeDelete = calls.find((c) => c.options.method === 'DELETE' && String(c.url).endsWith('/issues/comments/424242'));
-  assert.ok(probeDelete, 'permission probe comment was deleted');
-  const reportPost = calls.find((c) => c.options.method === 'POST' && String(c.options.body || '').includes('comment-guard-ref: 123'));
-  assert.ok(reportPost, 'moderation report was posted');
-});
-
-test('token permission check warning does not stop the run when the probe fails', async () => {
+test('actual delete permission failure is surfaced without an earlier write', async () => {
   const { calls, outputs } = await runAction({
     env: { INPUT_ACTION: 'delete', INPUT_TOKEN: 't' },
     event: commentEvent('Buy followers today'),
     fetchImpl: async (url, options) => {
-      if (String(url).includes('/issues/1/comments') && options.method === 'POST') {
-        return { ok: false, status: 403, statusText: 'Forbidden', text: async () => 'permission denied' };
-      }
       if (String(url).endsWith('/issues/comments/123') && options.method === 'DELETE') {
-        return { ok: false, status: 404, statusText: 'Not Found', text: async () => '' };
+        return { ok: false, status: 403, statusText: 'Forbidden', text: async () => 'permission denied' };
       }
       return { ok: true, status: 204, statusText: 'No Content', text: async () => '' };
     }
@@ -550,8 +512,9 @@ test('token permission check warning does not stop the run when the probe fails'
   assert.strictEqual(outputs.flagged, '1');
   assert.strictEqual(outputs.moderated, '0');
   const deleteCall = calls.find((c) => c.options.method === 'DELETE');
-  assert.ok(deleteCall, 'delete still attempted after failed permission probe');
+  assert.ok(deleteCall, 'delete attempted directly');
   assert.strictEqual(deleteCall.url, 'https://api.github.com/repos/octo/repo/issues/comments/123');
+  assert.strictEqual(calls.filter((call) => call.options.method === 'POST').length, 0);
 });
 
 test('dry-run prevents mutating actions', async () => {
