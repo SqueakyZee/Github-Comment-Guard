@@ -57,7 +57,7 @@ on:
         default: "150"
         type: integer
       comment-age-hours:
-        description: "Maximum age of comments to scan in sweep mode (hours). Default 720 (30 days)."
+        description: "Maximum time since a comment was last updated to scan in sweep mode (hours)."
         required: false
         default: "720"
         type: integer

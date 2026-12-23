@@ -75,6 +75,15 @@ function retryDelayMs(attempt, response, random) {
   return Math.floor(random() * exponential);
 }
 
+function commentActivityTime(comment) {
+  for (const value of [comment && comment.updated_at, comment && comment.created_at]) {
+    if (!value) continue;
+    const time = new Date(value).getTime();
+    if (Number.isFinite(time)) return time;
+  }
+  return 0;
+}
+
 async function apiFetch(fetchImpl, token, apiUrl, route, options = {}, retryOptions = {}) {
   const {
     maxAttempts = API_MAX_ATTEMPTS,
@@ -291,7 +300,7 @@ async function fetchRecentComments(fetchImpl, token, apiUrl, repo, limit) {
         token,
         apiUrl,
         repo,
-        `${pathname}${pathname.includes('?') ? '&' : '?'}sort=created&direction=desc`,
+        `${pathname}${pathname.includes('?') ? '&' : '?'}sort=updated&direction=desc`,
         page,
         perPage
       );
@@ -310,7 +319,7 @@ async function fetchRecentComments(fetchImpl, token, apiUrl, repo, limit) {
   ]);
 
   const all = Array.from(collected.values());
-  all.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+  all.sort((a, b) => commentActivityTime(b) - commentActivityTime(a));
   return all.slice(0, limit);
 }
 
@@ -325,6 +334,7 @@ module.exports = {
   parseRetryAfterHeader,
   isRetriableStatus,
   retryDelayMs,
+  commentActivityTime,
   apiFetch,
   apiJson,
   commentRoute,

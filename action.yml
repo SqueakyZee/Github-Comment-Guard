@@ -55,7 +55,7 @@ inputs:
     required: false
     default: "OWNER,MEMBER,COLLABORATOR"
   comment-age-hours:
-    description: "Max age of comments to scan in sweep mode, in hours (1-8760). Default 720 (30 days)."
+    description: "Max time since a comment was last updated to scan in sweep mode, in hours (1-8760). Falls back to created time if updated_at is missing."
     required: false
     default: "720"
   disable-rules:

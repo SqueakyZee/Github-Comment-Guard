@@ -155,11 +155,18 @@ function writeOutputs(summary, env = process.env) {
 
 function isCommentWithinAge(comment, maxAgeHours) {
   if (!maxAgeHours || maxAgeHours <= 0) return true;
-  const createdAtStr = comment.created_at;
-  if (!createdAtStr) return true;
-  const createdAt = new Date(createdAtStr);
-  if (isNaN(createdAt.getTime())) return true;
-  const ageMs = Date.now() - createdAt.getTime();
+  const timestamps = [comment.updated_at, comment.created_at];
+  let activityTime = NaN;
+  for (const timestamp of timestamps) {
+    if (!timestamp) continue;
+    const parsed = new Date(timestamp).getTime();
+    if (Number.isFinite(parsed)) {
+      activityTime = parsed;
+      break;
+    }
+  }
+  if (!Number.isFinite(activityTime)) return true;
+  const ageMs = Date.now() - activityTime;
   const maxAgeMs = maxAgeHours * 60 * 60 * 1000;
   return ageMs <= maxAgeMs;
 }

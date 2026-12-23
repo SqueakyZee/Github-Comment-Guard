@@ -121,7 +121,7 @@ Notes:
 
 ## Sweep mode (scheduled / manual scan of recent comments)
 
-When no comment payload is present (for `schedule` or `workflow_dispatch`), the action scans recent issue/PR comments (up to `max-comments`, limited by `comment-age-hours`).
+When no comment payload is present (for `schedule` or `workflow_dispatch`), the action scans recent issue/PR comments (up to `max-comments`, limited by `comment-age-hours`). Recency uses the comment's last update time, so edits to older comments bring them back into the sweep window. If the API payload lacks `updated_at`, the creation time is used.
 
 ```yaml
 name: Comment Guard (Sweep)
@@ -168,7 +168,7 @@ This mode is useful for catching comments that existed before the workflow was a
 | `max-reported-hits`    | `20`                        | Max number of rule hits reported per comment (1-1000).                                                                                                                     |
 | `proximity-window`     | `150`                       | Character proximity window for context analysis (near-hit warnings/instructions). Default 150.                                                                              |
 | `trusted-associations` | `OWNER,MEMBER,COLLABORATOR` | Author associations to skip. Use `none` to scan everyone.                                                                                                                  |
-| `comment-age-hours`    | `720`                       | Max age of comments to scan in sweep mode (hours). Default 720 (30 days). Comments older than this are skipped.                                                             |
+| `comment-age-hours`    | `720`                       | Max time since last update in sweep mode (hours). Recent edits to older comments are included. Falls back to creation time if `updated_at` is missing.                     |
 | `disable-rules`        | empty                       | Comma-separated list of rule IDs to disable (e.g. "obvious-promotion-spam,link-spam"). Rules are still loaded but not evaluated.                                                       |
 | `scan-timeout-ms`      | `2000`                      | Per-comment scan timeout (100-30000 ms).                                                                                                                                    |
 | `scan-timeout-action`  | `review`                    | `review` flags a timed-out scan for manual review and skips moderation. `delete` assumes the comment is hostile and deletes it (requires a token with delete permission).     |

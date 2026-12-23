@@ -110,3 +110,33 @@ test('comment-age-hours skips old comments in sweep mode', async () => {
   assert.strictEqual(outputs.scanned, '0');
   assert.strictEqual(outputs.flagged, '0');
 });
+
+test('comment-age-hours includes an old comment edited recently in sweep mode', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-recent-edit-'));
+  const eventPath = path.join(dir, 'event.json');
+  const outputPath = path.join(dir, 'output.txt');
+  fs.writeFileSync(eventPath, JSON.stringify({}));
+  fs.writeFileSync(outputPath, '');
+  const oldDate = new Date(Date.now() - (40 * 24 * 60 * 60 * 1000)).toISOString();
+  const recentlyEdited = new Date(Date.now() - (2 * 60 * 60 * 1000)).toISOString();
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(String(url));
+    if (String(url).includes('/issues/comments?')) {
+      return { ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify([{ id: 1, body: 'Buy followers today', user: { login: 'spammer' }, author_association: 'NONE', issue_url: 'https://api.github.com/repos/octo/repo/issues/9', created_at: oldDate, updated_at: recentlyEdited }]) };
+    }
+    return { ok: true, status: 200, statusText: 'OK', text: async () => '[]' };
+  };
+  await main({
+    env: { GITHUB_REPOSITORY: 'octo/repo', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: outputPath, GITHUB_WORKSPACE: dir, INPUT_ACTION: 'flag', INPUT_SEVERITY: 'medium', INPUT_COMMENT_AGE_HOURS: '24' },
+    fetchImpl,
+    log: () => {}
+  });
+  const outputs = Object.fromEntries(fs.readFileSync(outputPath, 'utf8').trim().split(/\r?\n/).filter(Boolean).map((line) => {
+    const index = line.indexOf('=');
+    return [line.slice(0, index), line.slice(index + 1)];
+  }));
+  assert.strictEqual(outputs.scanned, '1');
+  assert.strictEqual(outputs.flagged, '1');
+  assert.ok(calls.every((url) => url.includes('sort=updated&direction=desc')));
+});

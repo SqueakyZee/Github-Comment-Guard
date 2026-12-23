@@ -20,6 +20,7 @@ const {
 } = require('../src/index.js');
 const { analyzeContext } = require('../src/context.js');
 const { calculateScore } = require('../src/scoring.js');
+const { fetchRecentComments } = require('../src/github.js');
 
 test('parseCustomRules parses array and object wrapper formats and rejects invalid JSON', () => {
   const inline = JSON.stringify([{ id: 'custom-1', severity: 'high', patterns: ['foo\\d+'] }]);
@@ -121,4 +122,21 @@ test('sweep mode scans recent comments when no event comment is present', async 
   assert.strictEqual(outputs.scanned, '1');
   assert.strictEqual(outputs.flagged, '1');
   assert.ok(calls.some((u) => u.includes('/issues/comments?')));
+});
+
+test('fetchRecentComments requests and sorts comments by last update', async () => {
+  const newest = new Date(Date.now() - 60_000).toISOString();
+  const older = new Date(Date.now() - 120_000).toISOString();
+  const requested = [];
+  const comments = await fetchRecentComments(async (url) => {
+    requested.push(String(url));
+    const isIssue = String(url).includes('/issues/comments?');
+    const payload = isIssue
+      ? [{ id: 1, created_at: older, updated_at: newest }, { id: 2, created_at: older, updated_at: older }]
+      : [{ id: 3, created_at: newest, updated_at: new Date(Date.now() - 30_000).toISOString() }];
+    return { ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify(payload) };
+  }, '', 'https://api.github.com', 'octo/repo', 3);
+  assert.ok(requested.length >= 2);
+  assert.ok(requested.every((url) => url.includes('sort=updated&direction=desc')));
+  assert.deepStrictEqual(comments.map((comment) => comment.id), [3, 1, 2]);
 });
