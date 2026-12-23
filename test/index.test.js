@@ -5,6 +5,7 @@ const test = typeof globalThis.test === 'function' ? globalThis.test : require('
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { MAX_PATTERN_LENGTH, MAX_PATTERNS_PER_RULE, MAX_RULES_PER_SOURCE, MAX_RULES_JSON_BYTES, MAX_RULES_BASE64_CHARS } = require('../src/config');
 
 const {
   analyzeComment,
@@ -95,6 +96,14 @@ test('custom rules accept an array or rules wrapper', () => {
   assert.throws(() => parseCustomRules('{invalid'), /Invalid custom rules JSON/);
   assert.throws(() => parseCustomRules(JSON.stringify([{ patterns: ['('] }])), /invalid pattern/);
   assert.throws(() => parseCustomRules(JSON.stringify([{ severity: 'urgent', patterns: ['spam'] }])), /invalid severity/);
+});
+
+test('custom rule input limits bound JSON, rule, pattern, and pattern count sizes', () => {
+  assert.throws(() => parseCustomRules(JSON.stringify({ rules: [], note: 'x'.repeat(MAX_RULES_JSON_BYTES) })), /byte limit/);
+  assert.throws(() => decodeBase64Rules('A'.repeat(MAX_RULES_BASE64_CHARS + 1)), /decoded-size limit/);
+  assert.throws(() => parseCustomRules(JSON.stringify(Array.from({ length: MAX_RULES_PER_SOURCE + 1 }, (_, i) => ({ id: `r${i}`, patterns: ['x'] })))), /at most/);
+  assert.throws(() => parseCustomRules(JSON.stringify([{ patterns: Array(MAX_PATTERNS_PER_RULE + 1).fill('x') }])), /at most/);
+  assert.throws(() => parseCustomRules(JSON.stringify([{ patterns: ['x'.repeat(MAX_PATTERN_LENGTH + 1)] }])), /character limit/);
 });
 
 test('base64 rules are decoded and validated', () => {
@@ -510,6 +519,27 @@ test('apiFetch applies the same retry behavior to raw responses', async () => {
   assert.strictEqual(calls, 3);
 });
 
+test('apiFetch does not blindly retry ambiguous moderation POST failures', async () => {
+  for (const failure of [
+    { kind: 'server', response: { ok: false, status: 500, statusText: 'Internal Server Error', headers: {}, text: async () => '' } },
+    { kind: 'network', error: new Error('ECONNRESET') }
+  ]) {
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      if (failure.response) return failure.response;
+      throw failure.error;
+    };
+    if (failure.response) {
+      const response = await apiFetch(fetchImpl, 't', 'https://api.github.com', '/repos/o/r/issues/1/comments', { method: 'POST', body: '{}' }, { sleep: instantSleep });
+      assert.strictEqual(response.status, 500);
+    } else {
+      await assert.rejects(apiFetch(fetchImpl, 't', 'https://api.github.com', '/repos/o/r/issues/1/comments', { method: 'POST', body: '{}' }, { sleep: instantSleep }), /ECONNRESET/);
+    }
+    assert.strictEqual(calls, 1, failure.kind);
+  }
+});
+
 test('moderation writes directly without posting a permission probe', async () => {
   const fetchImpl = async (url, options) => {
     const u = String(url);
@@ -621,6 +651,30 @@ test('comment mode posts a moderation comment with marker', async () => {
   assert.strictEqual(outputs.moderated, '1');
   const post = calls.find((c) => c.options.method === 'POST' && String(c.options.body || '').includes('comment-guard-ref: 55'));
   assert.ok(post);
+});
+
+test('ambiguous comment POST is verified by marker without a duplicate retry', async () => {
+  let comments = [];
+  let postCount = 0;
+  const fetchImpl = async (url, options = {}) => {
+    const route = String(url);
+    if (route.endsWith('/user')) return { ok: true, status: 200, statusText: 'OK', text: async () => '{"login":"guard[bot]"}' };
+    if (route.includes('/issues/1/comments?')) return { ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify(comments) };
+    if (options.method === 'POST') {
+      postCount += 1;
+      const data = JSON.parse(options.body);
+      comments.push({ id: 999, body: data.body, user: { login: 'guard[bot]', type: 'Bot' } });
+      return { ok: false, status: 500, statusText: 'Internal Server Error', text: async () => 'upstream error' };
+    }
+    throw new Error(`Unexpected request ${options.method || 'GET'} ${route}`);
+  };
+  const { outputs } = await runAction({
+    env: { INPUT_ACTION: 'comment', INPUT_TOKEN: 't' },
+    event: { action: 'created', issue: { number: 1 }, comment: { id: 56, body: 'Buy followers today', user: { login: 'spammer' }, author_association: 'NONE', issue_url: 'https://api.github.com/repos/octo/repo/issues/1' } },
+    fetchImpl
+  });
+  assert.strictEqual(outputs.moderated, '1');
+  assert.strictEqual(postCount, 1);
 });
 
 test('actual delete permission failure is surfaced without an earlier write', async () => {

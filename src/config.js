@@ -14,6 +14,11 @@ const MAX_COMMENTS_DEFAULT = 100;
 const MAX_REPORTED_HITS_DEFAULT = 20;
 const PROXIMITY_WINDOW_DEFAULT = 150;
 const DEFAULT_COMMENT_AGE_HOURS = 24 * 30;
+const MAX_RULES_PER_SOURCE = 100;
+const MAX_PATTERNS_PER_RULE = 20;
+const MAX_PATTERN_LENGTH = 1024;
+const MAX_RULES_JSON_BYTES = 256 * 1024;
+const MAX_RULES_BASE64_CHARS = Math.ceil(MAX_RULES_JSON_BYTES / 3) * 4;
 
 function trimStr(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -48,6 +53,9 @@ function asRuleItems(parsed, source) {
   if (!items) {
     throw new Error(`${source} rules must be a JSON array or an object with a rules array.`);
   }
+  if (items.length > MAX_RULES_PER_SOURCE) {
+    throw new Error(`${source} rules may contain at most ${MAX_RULES_PER_SOURCE} rules.`);
+  }
   return items;
 }
 
@@ -64,11 +72,23 @@ function compileRuleItem(item, index, source, { strict = true, log = () => {} } 
     log(`[comment-guard] warning: ${msg}\n`);
     return null;
   }
+  if (item.patterns.length > MAX_PATTERNS_PER_RULE) {
+    const msg = `${source} rule ${index + 1} may contain at most ${MAX_PATTERNS_PER_RULE} patterns.`;
+    if (strict) throw new Error(msg);
+    log(`[comment-guard] warning: ${msg}\n`);
+    return null;
+  }
 
   const patterns = [];
   for (const pattern of item.patterns) {
     if (typeof pattern !== 'string' || pattern.length === 0) {
       const msg = `${source} rule ${index + 1} patterns must be non-empty strings.`;
+      if (strict) throw new Error(msg);
+      log(`[comment-guard] warning: ${msg}\n`);
+      return null;
+    }
+    if (pattern.length > MAX_PATTERN_LENGTH) {
+      const msg = `${source} rule ${index + 1} pattern exceeds the ${MAX_PATTERN_LENGTH}-character limit.`;
       if (strict) throw new Error(msg);
       log(`[comment-guard] warning: ${msg}\n`);
       return null;
@@ -108,6 +128,9 @@ function compileRuleItem(item, index, source, { strict = true, log = () => {} } 
 }
 
 function readRules(value, source, options) {
+  if (Buffer.byteLength(value, 'utf8') > MAX_RULES_JSON_BYTES) {
+    throw new Error(`${source} rules JSON exceeds the ${MAX_RULES_JSON_BYTES}-byte limit.`);
+  }
   let parsed;
   try {
     parsed = JSON.parse(value);
@@ -131,6 +154,9 @@ function parseCustomRules(jsonText) {
 function decodeBase64Rules(value) {
   const trimmed = trimStr(value);
   if (!trimmed) return [];
+  if (trimmed.length > MAX_RULES_BASE64_CHARS) {
+    throw new Error(`custom-base64 rules exceed the ${MAX_RULES_JSON_BYTES}-byte decoded-size limit.`);
+  }
   let decoded;
   try {
     decoded = Buffer.from(trimmed, 'base64').toString('utf8');
@@ -141,6 +167,9 @@ function decodeBase64Rules(value) {
 }
 
 function loadRuleFile(filePath, source, options) {
+  if (fs.statSync(filePath).size > MAX_RULES_JSON_BYTES) {
+    throw new Error(`${source} rules JSON exceeds the ${MAX_RULES_JSON_BYTES}-byte limit.`);
+  }
   const raw = fs.readFileSync(filePath, 'utf8').trim();
   if (!raw) return [];
   return readRules(raw, source, options);
@@ -164,7 +193,16 @@ function loadRepoConfig(repoPath = process.cwd(), log = () => {}) {
   if (!fs.existsSync(configFile)) return { rules: [], settings: {} };
   let parsed;
   try {
-    parsed = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+    if (fs.statSync(configFile).size > MAX_RULES_JSON_BYTES) {
+      log(`[comment-guard] warning: .github/comment-guard.json exceeds the ${MAX_RULES_JSON_BYTES}-byte limit; ignoring it.\n`);
+      return { rules: [], settings: {} };
+    }
+    const raw = fs.readFileSync(configFile, 'utf8');
+    if (Buffer.byteLength(raw, 'utf8') > MAX_RULES_JSON_BYTES) {
+      log(`[comment-guard] warning: .github/comment-guard.json exceeds the ${MAX_RULES_JSON_BYTES}-byte limit; ignoring it.\n`);
+      return { rules: [], settings: {} };
+    }
+    parsed = JSON.parse(raw);
   } catch (error) {
     log(`[comment-guard] warning: failed to parse .github/comment-guard.json: ${error.message}\n`);
     return { rules: [], settings: {} };
@@ -176,6 +214,10 @@ function loadRepoConfig(repoPath = process.cwd(), log = () => {}) {
     ? parsed.settings
     : {};
   const rules = [];
+  if (items.length > MAX_RULES_PER_SOURCE) {
+    log(`[comment-guard] warning: repo-config has more than ${MAX_RULES_PER_SOURCE} rules; ignoring the rules section.\n`);
+    return { rules: [], settings };
+  }
   for (let i = 0; i < items.length; i += 1) {
     const rule = compileRuleItem(items[i], i, 'repo-config', { strict: false, log });
     if (rule) rules.push(rule);
@@ -236,6 +278,11 @@ module.exports = {
   DEFAULT_SCAN_TIMEOUT_MS,
   MIN_SCAN_TIMEOUT_MS,
   MAX_SCAN_TIMEOUT_MS,
+  MAX_RULES_PER_SOURCE,
+  MAX_PATTERNS_PER_RULE,
+  MAX_PATTERN_LENGTH,
+  MAX_RULES_JSON_BYTES,
+  MAX_RULES_BASE64_CHARS,
   MAX_COMMENTS_DEFAULT,
   MAX_REPORTED_HITS_DEFAULT,
   PROXIMITY_WINDOW_DEFAULT,

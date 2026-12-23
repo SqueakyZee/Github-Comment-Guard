@@ -18,7 +18,7 @@ It combines deterministic rule matching with lightweight context scoring and deo
 - **Timeout safety**: Each comment scan runs in a worker with a configurable timeout (`scan-timeout-ms`). By default, a timeout is flagged for manual review and does not trigger comment or delete moderation. Set `scan-timeout-action: delete` to explicitly treat timed-out content as hostile and delete it. This option requires a token with comment-delete permission; `dry-run` still prevents deletion.
 - **Worker thread pool**: In sweep mode the action scans comments concurrently in a bounded worker pool while retaining a per-comment timeout. The concurrency is configurable with `pool-size` (1-10).
 - **ReDoS hardening**: User-supplied rule patterns (`rules` / `rules-base64`) are screened with a static heuristic for known catastrophic-backtracking shapes before they are compiled. This heuristic is not a proof that every accepted pattern is safe. Worker isolation and per-comment timeouts limit the impact of patterns it misses; timeout behavior defaults to review and can be explicitly set to delete.
-- **API resilience**: Transient GitHub API failures — HTTP 429, 5xx responses, secondary rate limits (`403` with a `Retry-After` header), and network errors — are retried with exponential backoff and jitter, honoring `Retry-After` when present (up to 4 attempts per call, delays capped at 30s). This applies to comment reads, sweep reads, deletions, and moderation posts. Non-retriable errors (e.g. `403` without `Retry-After`, `404`) still surface immediately.
+- **API resilience**: Safe API reads and deletions retry transient GitHub API failures — HTTP 429, 5xx responses, secondary rate limits (`403` with `Retry-After`), and network errors — with exponential backoff and jitter. Moderation comment creation retries only explicit rate-limit responses; network errors and server errors are treated as ambiguous and verified by checking for the bot-authored comment marker, avoiding blind duplicate posts.
 - **Flexible actions**: `flag` (log only), `comment` (post a moderation comment), or `delete` (remove the comment; falls back to comment when deletion is not possible).
 - **Cleanup on deletion**: When a flagged comment is deleted, the matching bot-authored moderation report is deleted too (when the workflow has write permissions and a token).
 - **Safe defaults**: Trusted maintainers (`OWNER`, `MEMBER`, `COLLABORATOR`) are skipped by default; `dry-run` enables `flag` only mode and does not comment or delete.
@@ -49,6 +49,7 @@ This project does not condone, endorse, encourage, or promote the language or be
 > - Start with `action: flag` to confirm matches before enabling `comment` or `delete`.
 > - No personal access token is needed. Use `${{ secrets.GITHUB_TOKEN }}` (GitHub provides it automatically).
 > - Keep the workflow `permissions:` block to the minimum scope the `action` input requires (see the examples below). Write permission failures are reported by the actual moderation API request; the action does not create a probe comment.
+> - The action cannot inspect or reduce a token's permissions. The calling workflow's `permissions:` block is the security boundary; avoid passing personal access tokens or other broadly scoped credentials.
 
 ### Safe mode (recommended first): flag only, no write permissions
 
@@ -117,7 +118,7 @@ Notes:
 - A scan timeout is indeterminate: by default it is flagged for manual review and no moderation is performed. Set `scan-timeout-action: delete` only if timed-out comments should be assumed hostile and removed. This setting requires the token to have permission to delete comments; `dry-run` overrides it and prevents deletion.
 - `delete` falls back to posting a moderation comment if deletion fails (for example, insufficient permission in some PR review contexts).
 - On fork pull requests, GitHub may provide a read-only token; `flag` still works, but `comment`/`delete` may be limited.
-- **Token permissions**: The action makes no write request before it has moderation work to perform. GitHub API errors from the actual write are surfaced directly. Keep the workflow `permissions:` block minimal: `contents: read` plus `issues: write` and `pull-requests: write` are all the action needs; do not grant repository-admin or broad-read tokens.
+- **Token permissions**: The action makes no write request before it has moderation work to perform. The action cannot verify token scopes at runtime, so configure the workflow `permissions:` block as the boundary: `contents: read` plus `issues: write` and `pull-requests: write` cover the documented issue and review-comment paths; do not grant repository-admin or broad-read tokens.
 - The action skips its own bot-authored comments by identity (`github-actions[bot]` and the authenticated token user). It does **not** trust marker text alone; spoofed markers in normal comments are still scanned. If an old moderation comment remains from a non-bot author, remove it manually or adjust detection rules.
 - To clean up a moderation report when the flagged comment is deleted, include `deleted` in the workflow event types (as in the examples above), use `action: comment` or `delete`, and grant `issues: write`/`pull-requests: write`. `flag` mode and `dry-run` intentionally skip cleanup. If cleanup fails (for example, insufficient permissions), the run continues and logs a warning; the stale bot report can be removed manually.
 
@@ -203,6 +204,8 @@ This makes it easy to:
 - **Understand** the scope of detection before modifying configuration
 
 ### Rule format
+
+Custom rule inputs are bounded to 256 KiB of JSON, 100 rules per source, 20 patterns per rule, and 1024 characters per pattern. These limits bound parsing and regex compilation work. Static ReDoS screening is heuristic, so worker isolation and per-comment timeouts remain necessary for patterns it does not recognize.
 
 ```json
 {

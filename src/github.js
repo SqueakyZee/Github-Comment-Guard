@@ -90,6 +90,7 @@ async function apiFetch(fetchImpl, token, apiUrl, route, options = {}, retryOpti
     sleep: sleepImpl = sleep,
     random = Math.random
   } = retryOptions;
+  const method = String(options.method || 'GET').toUpperCase();
   const url = `${apiRoot(apiUrl)}${route}`;
   const headers = buildHeaders(token, options.headers);
   let lastError;
@@ -99,11 +100,16 @@ async function apiFetch(fetchImpl, token, apiUrl, route, options = {}, retryOpti
       response = await fetchImpl(url, { ...options, headers });
     } catch (error) {
       lastError = error;
-      if (attempt + 1 >= maxAttempts) break;
+      // A POST may have reached GitHub even when the client receives a network
+      // error. Retrying it blindly can create duplicate moderation comments.
+      if (method === 'POST' || attempt + 1 >= maxAttempts) break;
       await sleepImpl(retryDelayMs(attempt, null, random));
       continue;
     }
-    if (isRetriableStatus(response.status, response) && attempt + 1 < maxAttempts) {
+    const isRateLimitedPost = method === 'POST'
+      && (response.status === 429 || (response.status === 403 && parseRetryAfterHeader(headerValue(response, 'retry-after')) !== null));
+    const shouldRetry = method === 'POST' ? isRateLimitedPost : isRetriableStatus(response.status, response);
+    if (shouldRetry && attempt + 1 < maxAttempts) {
       if (typeof response.text === 'function') await response.text().catch(() => {});
       await sleepImpl(retryDelayMs(attempt, response, random));
       continue;
@@ -216,11 +222,14 @@ async function fetchIssueComments(fetchImpl, token, apiUrl, repo, issueNumber, m
   return comments;
 }
 
-async function hasAlreadyModerated(fetchImpl, token, apiUrl, repo, issueNumber, commentId) {
+async function hasAlreadyModerated(fetchImpl, token, apiUrl, repo, issueNumber, commentId, selfLogin = '') {
   if (!commentId || !issueNumber) return false;
   const comments = await fetchIssueComments(fetchImpl, token, apiUrl, repo, issueNumber);
   const marker = `<!-- comment-guard-ref: ${commentId} -->`;
-  return comments.some((c) => c && typeof c.body === 'string' && c.body.includes(marker));
+  return comments.some((comment) => comment
+    && typeof comment.body === 'string'
+    && comment.body.includes(marker)
+    && isOwnBotAuthor(comment, selfLogin));
 }
 
 async function cleanupModerationReplyForDeletedComment({

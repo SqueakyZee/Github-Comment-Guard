@@ -7,7 +7,7 @@ branding:
 
 inputs:
   token:
-    description: "GitHub token; required for delete/comment actions, scan-timeout-action=delete, and sweep mode. Use a least-privilege workflow GITHUB_TOKEN."
+    description: "GitHub token; used for GitHub API reads and moderation writes. Its permissions are set by the caller workflow and cannot be inspected or reduced by this action; use a least-privilege GITHUB_TOKEN."
     required: false
     default: ${{ github.token }}
   action:
@@ -23,11 +23,11 @@ inputs:
     required: false
     default: ""
   rules:
-    description: "Optional JSON array (or object with rules array) of custom rules. Patterns that look like catastrophic-backtracking (ReDoS) vectors are rejected and fail the run."
+    description: "Optional JSON array (or object with rules array) of custom rules. Limited to 100 rules, 20 patterns per rule, 1024 characters per pattern, and 256 KiB total JSON. Patterns that look like catastrophic-backtracking (ReDoS) vectors are rejected; worker timeouts remain a backstop."
     required: false
     default: ""
   rules-base64:
-    description: "Optional base64-encoded JSON rules (array or object with rules array). ReDoS-risky patterns are rejected and fail the run."
+    description: "Optional base64-encoded JSON rules (array or object with rules array) using the same rule and pattern size limits as rules. ReDoS-risky patterns are rejected; worker timeouts remain a backstop."
     required: false
     default: ""
   local-rules-only:
