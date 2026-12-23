@@ -120,7 +120,7 @@ Sweep mode scans up to `max-comments` comments, limited by `comment-age-hours`. 
 
 ## Inputs and defaults
 
-These are the action defaults. Non-empty workflow inputs take precedence over the same setting in `.github/comment-guard.config.json`; when an input is empty or omitted, the repository setting is used, then the default below.
+These are the action's input options and their defaults. Non-empty workflow inputs take precedence over the same setting in `.github/comment-guard.config.json`; when an input is empty or omitted, the repository setting is used, then the default below.
 
 | Input                  | Default                     | Purpose and important limits                                                                                                                                                                     |
 | ---------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
