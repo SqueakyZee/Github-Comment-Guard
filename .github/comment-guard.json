@@ -1,6 +1,6 @@
 {
   "settings": {
-    "action": "comment",
+    "action": "delete",
     "severity": "medium",
     "scan-timeout-ms": 2000,
     "max-comments": 100,
