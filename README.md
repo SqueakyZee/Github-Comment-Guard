@@ -299,14 +299,13 @@ This is pattern-based moderation, not malware execution or a full content classi
 
 ## Development
 
-The test suite uses a built-in test runner.
-Use either:
+Run the test suite with:
 
 ```bash
 npm test
 ```
 
-OR
+This package script delegates to Node's built-in test runner. Running `node --test` directly is equivalent.
 
 ```bash
 node --test
