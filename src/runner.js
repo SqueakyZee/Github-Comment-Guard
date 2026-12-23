@@ -2,8 +2,9 @@
 'use strict';
 
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
-const { Worker } = require('worker_threads');
+const { createScanWorker, runWorkerScan } = require('./worker-utils');
 const { ScanWorkerPool } = require('./scan-worker-pool');
 const { SEVERITY_ORDER, extractSnippet, scanText } = require('./scanner');
 const { analyzeContext } = require('./context');
@@ -88,31 +89,15 @@ function shouldFlag(result, minimumSeverity) {
 }
 
 async function analyzeCommentWithTimeout(content, rules, timeoutMs = DEFAULT_SCAN_TIMEOUT_MS, maxReportedHits = 20, proximityWindow = 150, contextScoring = true) {
-  const workerRules = rules.map((rule) => ({
-    id: rule.id,
-    description: rule.description,
-    severity: rule.severity,
-    scoreWeight: rule.scoreWeight,
-    ignoreNegatedMatches: rule.ignoreNegatedMatches,
-    patterns: rule.patterns.map((pattern) => ({ source: pattern.source, flags: pattern.flags }))
-  }));
-
-  const worker = new Worker(path.join(__dirname, 'scan-worker.js'), {
-    workerData: { text: String(content || ''), rules: workerRules, maxReportedHits, proximityWindow, contextScoring }
-  });
-  worker.unref();
-
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (settle, value) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      worker.terminate().catch(() => {});
-      settle(value);
-    };
-    const timer = setTimeout(() => {
-      finish(resolve, {
+  const worker = createScanWorker(path.join(__dirname, 'scan-worker.js'), { rules, maxReportedHits, proximityWindow, contextScoring, poolMode: true });
+  try {
+    return await runWorkerScan(worker, {
+      text: String(content || ''),
+      timeoutMs,
+      terminateOnSettle: true,
+      onTimeout: () => {
+        worker.terminate().catch(() => {});
+        return {
         timedOut: true,
         hits: [{
           rule: 'scan-timeout',
@@ -126,24 +111,27 @@ async function analyzeCommentWithTimeout(content, rules, timeoutMs = DEFAULT_SCA
         score: 0,
         baseScore: 0,
         context: { signals: [], summary: { warnings: 0, instructions: 0, indicators: 0 } },
-        assessment: 'Scan timed out and could not be evaluated.'
-      });
-    }, timeoutMs);
-
-    worker.once('message', (result) => finish(resolve, result));
-    worker.once('error', (error) => finish(reject, error));
-    worker.once('exit', (code) => {
-      finish(reject, new Error(`The scan worker exited unexpectedly (code ${code}).`));
+          assessment: 'Scan timed out and could not be evaluated.'
+        };
+      }
     });
-  });
+  } finally {
+    worker.terminate().catch(() => {});
+  }
 }
 
 function writeOutputs(summary, env = process.env) {
-  const lines = Object.entries(summary).map(([name, value]) => `${name}=${value}`);
   const outputFile = trimStr(env.GITHUB_OUTPUT);
   if (!outputFile) {
     throw new Error('GITHUB_OUTPUT is not set; run this action in a GitHub Actions workflow.');
   }
+  const lines = Object.entries(summary).map(([name, rawValue]) => {
+    const value = String(rawValue);
+    if (!/[\r\n]/.test(value)) return `${name}=${value}`;
+    let delimiter;
+    do { delimiter = `ghadelimiter_${crypto.randomUUID()}`; } while (value.includes(delimiter));
+    return `${name}<<${delimiter}\n${value}\n${delimiter}`;
+  });
   fs.appendFileSync(outputFile, lines.join('\n') + '\n', 'utf8');
 }
 
@@ -508,5 +496,6 @@ module.exports = {
   isReDoSRisky,
   scanText,
   shouldFlag,
+  writeOutputs,
   spamSignals
 };

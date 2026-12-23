@@ -264,6 +264,8 @@ For a complete list of all bundled rule IDs and descriptions, see the [bundled-r
 The workflow file (`.github/workflows/comment-guard.yml`) controls **when** GitHub runs the guard and what inputs it passes.  
 The optional config file (`.github/comment-guard.json`) controls **repository defaults and extra rules** read by the action at runtime.
 
+Settings are checked when the file is loaded. Known settings must use the documented input names and values; invalid entries are warned about and ignored, and unknown names produce a warning. This catches misspellings such as `poolsize` without silently changing the action’s defaults. Rule entries continue to be validated independently.
+
 They work together:
 
 - The JSON file does **not** trigger the workflow by itself.

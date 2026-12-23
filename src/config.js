@@ -242,9 +242,7 @@ function loadRepoConfig(repoPath = process.cwd(), log = () => {}) {
   const items = Array.isArray(parsed)
     ? parsed
     : parsed && Array.isArray(parsed.rules) ? parsed.rules : [];
-  const settings = (parsed && !Array.isArray(parsed) && parsed.settings && typeof parsed.settings === 'object')
-    ? parsed.settings
-    : {};
+  const settings = validateRepoSettings(parsed && !Array.isArray(parsed) ? parsed.settings : undefined, log);
   const rules = [];
   if (items.length > MAX_RULES_PER_SOURCE) {
     log(`[comment-guard] warning: repo-config has more than ${MAX_RULES_PER_SOURCE} rules; ignoring the rules section.\n`);
@@ -255,6 +253,48 @@ function loadRepoConfig(repoPath = process.cwd(), log = () => {}) {
     if (rule) rules.push(rule);
   }
   return { rules, settings };
+}
+
+function validateRepoSettings(input, log = () => {}) {
+  if (input === undefined) return {};
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    log('[comment-guard] warning: repo-config settings must be an object; ignoring settings.\n');
+    return {};
+  }
+  const definitions = {
+    action: (v) => ['flag', 'comment', 'delete'].includes(String(v).toLowerCase()) ? String(v).toLowerCase() : null,
+    severity: (v) => ['low', 'medium', 'high'].includes(String(v).toLowerCase()) ? String(v).toLowerCase() : null,
+    'scan-timeout-action': (v) => ['review', 'delete'].includes(String(v).toLowerCase()) ? String(v).toLowerCase() : null,
+    'scan-timeout-ms': (v) => Number.isInteger(Number(v)) && Number(v) >= MIN_SCAN_TIMEOUT_MS && Number(v) <= MAX_SCAN_TIMEOUT_MS ? Number(v) : null,
+    'max-comments': (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 1000 ? Number(v) : null,
+    'max-reported-hits': (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 1000 ? Number(v) : null,
+    'proximity-window': (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 1000 ? Number(v) : null,
+    'comment-age-hours': (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 8760 ? Number(v) : null,
+    'pool-size': (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 10 ? Number(v) : null,
+    'context-scoring': (v) => v === true || v === 'true' ? true : v === false || v === 'false' ? false : null,
+    'local-rules-only': (v) => v === true || v === 'true' ? true : v === false || v === 'false' ? false : null,
+    'dry-run': (v) => v === true || v === 'true' ? true : v === false || v === 'false' ? false : null,
+    owner: (v) => typeof v === 'string' && v.trim() ? v.trim() : null,
+    'trusted-associations': (v) => typeof v === 'string' && (v.trim().toLowerCase() === 'none' || /^[A-Za-z_, -]+$/.test(v)) ? v.trim() : null,
+    'disable-rules': (v) => typeof v === 'string' ? v : null,
+    'api-url': (v) => typeof v === 'string' ? v : null,
+    'comment-template': (v) => typeof v === 'string' ? v : null
+  };
+  const settings = {};
+  for (const [key, value] of Object.entries(input)) {
+    const validate = definitions[key];
+    if (!validate) {
+      log(`[comment-guard] warning: unknown repo-config setting "${key}"; ignoring it.\n`);
+      continue;
+    }
+    const normalized = validate(value);
+    if (normalized === null) {
+      log(`[comment-guard] warning: invalid repo-config setting "${key}"; ignoring it.\n`);
+      continue;
+    }
+    settings[key] = normalized;
+  }
+  return settings;
 }
 
 function compileRules(customRules = [], rulesDir) {
@@ -329,6 +369,7 @@ module.exports = {
   decodeBase64Rules,
   loadBundledRules,
   loadRepoConfig,
+  validateRepoSettings,
   compileRules,
   mergeRules,
   parseScanTimeout,

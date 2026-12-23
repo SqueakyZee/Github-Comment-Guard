@@ -4,21 +4,13 @@
 // PERF-01: Reuses Node.js Worker threads to avoid process initialization overhead
 // during large sweeps. Worker threads are kept alive and sent tasks via IPC.
 
-const { Worker } = require('worker_threads');
-const path = require('path');
+const { createScanWorker, runWorkerScan } = require('./worker-utils');
 
 class ScanWorkerPool {
   constructor(workerScript, { size = 1, rules = [], maxReportedHits = 20, proximityWindow = 150, contextScoring = true } = {}) {
     this.workerScript = workerScript;
     this.size = Math.max(1, size);
-    this.rules = rules.map((rule) => ({
-      id: rule.id,
-      description: rule.description,
-      severity: rule.severity,
-      scoreWeight: rule.scoreWeight,
-      ignoreNegatedMatches: rule.ignoreNegatedMatches,
-      patterns: rule.patterns.map((p) => ({ source: p.source, flags: p.flags }))
-    }));
+    this.rules = rules;
     this.maxReportedHits = maxReportedHits;
     this.proximityWindow = proximityWindow;
     this.contextScoring = contextScoring;
@@ -29,17 +21,13 @@ class ScanWorkerPool {
 
   // Spawns a single worker and adds it to the pool.
   _spawn() {
-    const worker = new Worker(this.workerScript, {
-      workerData: {
-        text: '', // placeholder, sent via message
-        rules: this.rules,
-        maxReportedHits: this.maxReportedHits,
-        proximityWindow: this.proximityWindow,
-        contextScoring: this.contextScoring,
-        poolMode: true
-      }
+    const worker = createScanWorker(this.workerScript, {
+      rules: this.rules,
+      maxReportedHits: this.maxReportedHits,
+      proximityWindow: this.proximityWindow,
+      contextScoring: this.contextScoring,
+      poolMode: true
     });
-    worker.unref();
 
     const entry = { worker, busy: false, timer: null, resolve: null, reject: null };
     this.workers.push(entry);
@@ -93,22 +81,14 @@ class ScanWorkerPool {
     available.resolve = resolve;
     available.reject = reject;
 
-    let settled = false;
-    available.timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      available.busy = false;
-      available.resolve = null;
-      available.reject = null;
-      available.timer = null;
-      available.worker.removeAllListeners('message');
-      
-      // A timed-out worker might be stuck in a ReDoS loop.
-      // We must terminate it and let _removeWorker spawn a replacement.
-      available.worker.terminate().catch(() => {});
-      this._removeWorker(available);
-
-      resolve({
+    runWorkerScan(available.worker, {
+      text,
+      timeoutMs,
+      onTimeout: () => {
+        // A timed-out worker may be stuck in a ReDoS loop, so replace it.
+        available.worker.terminate().catch(() => {});
+        this._removeWorker(available);
+        return {
         timedOut: true,
         hits: [{
           rule: 'scan-timeout',
@@ -122,31 +102,21 @@ class ScanWorkerPool {
         score: 0,
         baseScore: 0,
         context: { signals: [], summary: { warnings: 0, instructions: 0, indicators: 0 } },
-        assessment: 'Scan timed out and could not be evaluated.'
-      });
-      this._runNext();
-    }, timeoutMs);
-
-    available.worker.once('message', (result) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(available.timer);
-      available.timer = null;
+          assessment: 'Scan timed out and could not be evaluated.'
+        };
+      }
+    }).then((result) => {
+      if (!this.workers.includes(available)) {
+        resolve(result);
+        this._runNext();
+        return;
+      }
       available.busy = false;
       available.resolve = null;
       available.reject = null;
       resolve(result);
       this._runNext();
-    });
-
-    try {
-      available.worker.postMessage({ text });
-    } catch (error) {
-      if (!settled) {
-        settled = true;
-        this._handleWorkerFailure(available, error);
-      }
-    }
+    }, reject);
   }
 
   scan(text, timeoutMs) {
