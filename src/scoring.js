@@ -31,6 +31,15 @@ function calculateScore(hits, contextResult, contextScoring = true) {
 
   let finalScore = baseScore;
   const assessment = [];
+  let contextAdjustment = {
+    mitigation: 0,
+    aggravation: 0,
+    net: 0,
+    hitsNearWarning: 0,
+    hitsNearDiscussion: 0,
+    hitsNearInstruction: 0,
+    hasDiscussionContext: false
+  };
   if (contextScoring && hits.length > 0 && contextResult) {
     const signals = Array.isArray(contextResult.signals) ? contextResult.signals : [];
     const uniqueRuleCount = (type) => new Set(signals.filter((signal) => signal.type === type)
@@ -43,15 +52,24 @@ function calculateScore(hits, contextResult, contextScoring = true) {
       Math.min(4, hitsNearWarning * (hasDiscussionContext ? 2 : 1)) + Math.min(2, hitsNearDiscussion));
     const aggravation = Math.min(4, hitsNearInstruction * (hasDiscussionContext ? 1 : 2));
     finalScore = Math.max(0, baseScore - mitigation + aggravation);
-    if (mitigation > 0) assessment.push(`Mitigated by nearby warning/discussion context (-${mitigation}).`);
-    if (aggravation > 0) assessment.push(`Increased by nearby execution instructions (+${aggravation}).`);
+    contextAdjustment = {
+      mitigation,
+      aggravation,
+      net: finalScore - baseScore,
+      hitsNearWarning,
+      hitsNearDiscussion,
+      hitsNearInstruction,
+      hasDiscussionContext
+    };
+    if (mitigation > 0) assessment.push(`warning proximity ${hitsNearWarning} and discussion proximity ${hitsNearDiscussion} (-${mitigation})`);
+    if (aggravation > 0) assessment.push(`execution proximity ${hitsNearInstruction} (+${aggravation})`);
   } else if (!contextScoring) {
     assessment.push('Context scoring is disabled.');
   }
 
   const { level, band } = levelForScore(finalScore, hits.length > 0);
-  const details = assessment.length ? ` ${assessment.join(' ')}` : '';
-  const logMessage = `Base score = ${baseScore}, final score = ${finalScore} (${band}).${details}`;
+  const contextSummary = assessment.length ? ` Context adjustment: ${assessment.join('; ')}; net ${contextAdjustment.net >= 0 ? '+' : ''}${contextAdjustment.net}.` : '';
+  const logMessage = `Base score = ${baseScore}, final score = ${finalScore} (${band}).${contextSummary}${!contextScoring ? ' Context scoring is disabled.' : ''}`;
 
   return {
     score: finalScore,
@@ -59,6 +77,7 @@ function calculateScore(hits, contextResult, contextScoring = true) {
     level,
     band,
     contextScoring,
+    contextAdjustment,
     assessment: logMessage,
     contextResult: contextResult || { signals: [], summary: { warnings: 0, instructions: 0, indicators: 0 } }
   };

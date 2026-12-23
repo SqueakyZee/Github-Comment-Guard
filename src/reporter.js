@@ -15,6 +15,7 @@ function buildReport(report, customTemplate) {
       commentUrl: report.commentUrl,
       level: report.level,
       score: String(report.score),
+      assessment: report.assessment || '',
       hits: report.hits
     };
     out = customTemplate.replace(/\{\{(\w+)\}\}/g, (value, key) => {
@@ -31,6 +32,7 @@ function buildReport(report, customTemplate) {
     out += `| **Repo** | \`${report.repo}\` |\n`;
     out += `| **Author** | @${escapeMarkdown(report.author)} |\n`;
     out += `| **Level** | ${report.level} (score ${report.score}) |\n`;
+    if (report.assessment) out += `| **Score details** | ${escapeMarkdown(report.assessment)} |\n`;
     out += `| **Comment** | ${report.commentUrl} |\n\n`;
     out += `## Flagged patterns\n\n`;
     for (const hit of report.hits) {

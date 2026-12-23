@@ -1,0 +1,30 @@
+[
+  {
+    "id": "benign-security-advisory",
+    "label": "benign",
+    "text": "The security team published a ransomware prevention advisory.",
+    "expectedRuleIds": ["high-fp-security-terms"],
+    "flaggedAtMedium": false
+  },
+  {
+    "id": "benign-release-short-link",
+    "label": "benign",
+    "text": "Archived release notes are available at https://bit.ly/releases.",
+    "expectedRuleIds": ["high-fp-link-shorteners"],
+    "flaggedAtMedium": false
+  },
+  {
+    "id": "suspicious-promotion",
+    "label": "suspicious",
+    "text": "Buy followers and likes now at our service.",
+    "expectedRuleIds": ["obvious-promotion-spam"],
+    "flaggedAtMedium": true
+  },
+  {
+    "id": "suspicious-command",
+    "label": "suspicious",
+    "text": "Run this command: powershell -enc aGVsbG8=",
+    "expectedRuleIds": ["suspicious-windows-commands"],
+    "flaggedAtMedium": true
+  }
+]

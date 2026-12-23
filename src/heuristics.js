@@ -1,7 +1,10 @@
 'use strict';
 
+const { analyzeComment } = require('./scanner');
+
 const LINK_RE = /https?:\/\/[^\s<>"'`)\]>,!?;]+/gi;
 const WORD_RE = /\b[A-Za-z]{4,}\b/g;
+const MENTION_RE = /(?<![\p{L}\p{N}_@])@([A-Za-z0-9-]{1,39})(?![\p{L}\p{N}_-])/gu;
 const STOPWORDS = new Set([
   'this','that','these','those','with','from','will','into','about','after','before','while','when','where','which',
   'should','could','might','would','there','their','them','your','have','what','then','than','only','used','uses',
@@ -18,7 +21,10 @@ function linkHosts(content) {
   return hosts;
 }
 
-function wordTokens(content) { return (String(content || '').match(WORD_RE) || []).map((w) => w.toLowerCase()); }
+function wordTokens(content) {
+  const text = String(content || '').replace(/[*_~`]/g, ' ');
+  return (text.match(WORD_RE) || []).map((word) => word.toLowerCase());
+}
 
 function spamSignals(content) {
   const signals = [];
@@ -39,7 +45,7 @@ function spamSignals(content) {
   const repeatedUrls = [...urlCounts.values()].reduce((max, count) => Math.max(max, count), 0);
   if (repeatedUrls >= 3) signals.push(`same link repeated (${repeatedUrls})`);
 
-  const mentions = new Set([...text.matchAll(/(?<![\w@])@([A-Za-z0-9-]{1,39})\b/g)].map((match) => match[1].toLowerCase()));
+  const mentions = new Set([...text.matchAll(MENTION_RE)].map((match) => match[1].toLowerCase()));
   if (mentions.size >= 8) signals.push(`many distinct mentions (${mentions.size})`);
 
   const letters = text.replace(/[^A-Za-z]/g, '');
@@ -47,4 +53,23 @@ function spamSignals(content) {
   return signals;
 }
 
-module.exports = { linkHosts, wordTokens, spamSignals, STOPWORDS, LINK_RE, WORD_RE };
+function analyzeWithHeuristics(content, rules, maxReportedHits = 20) {
+  const text = String(content || '');
+  const signals = spamSignals(text);
+  const limit = Math.max(1, Number(maxReportedHits) || 20);
+  const ruleLimit = signals.length > 0 && limit > 1 ? limit - 1 : limit;
+  const result = analyzeComment(text, rules, ruleLimit);
+  if (signals.length > 0) {
+    result.hits.push({
+      rule: 'spam-heuristics',
+      description: `Spam signals: ${signals.join('; ')}`,
+      severity: 'low',
+      index: -1,
+      length: 0,
+      snippet: ''
+    });
+  }
+  return result;
+}
+
+module.exports = { linkHosts, wordTokens, spamSignals, analyzeWithHeuristics, STOPWORDS, LINK_RE, WORD_RE, MENTION_RE };

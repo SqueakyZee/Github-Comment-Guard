@@ -16,7 +16,8 @@ const {
   linkHosts,
   loadRepoConfig,
   parseCustomRules,
-  spamSignals
+  spamSignals,
+  shouldFlag
 } = require('../src/index.js');
 const { analyzeContext } = require('../src/context.js');
 const { calculateScore } = require('../src/scoring.js');
@@ -87,6 +88,64 @@ test('spam heuristics catch repeated URLs and mass mentions conservatively', () 
     .some((signal) => signal.startsWith('same link repeated')));
   const mentions = Array.from({ length: 8 }, (_, index) => `@user${index}`).join(' ');
   assert.ok(spamSignals(mentions).some((signal) => signal.startsWith('many distinct mentions')));
+});
+
+test('link heuristics normalize international domains, trim punctuation, and ignore malformed URLs', () => {
+  const hosts = linkHosts('Release notes: https://münich.example/path). https://example.org/docs, https://[broken');
+  assert.ok(hosts.has('xn--mnich-kva.example'));
+  assert.ok(hosts.has('example.org'));
+  assert.strictEqual(hosts.size, 2);
+});
+
+test('mention heuristic counts GitHub-style ASCII names but ignores Unicode usernames and adjacent Unicode text', () => {
+  const invalidMentions = Array.from({ length: 8 }, (_, index) => `@user${index}界`).join(' ');
+  assert.ok(!spamSignals(invalidMentions).some((signal) => signal.startsWith('many distinct mentions')));
+  const validMentions = Array.from({ length: 8 }, (_, index) => `@user-${index}`).join(' ');
+  assert.ok(spamSignals(validMentions).some((signal) => signal.startsWith('many distinct mentions')));
+});
+
+test('repeated terms split by Markdown formatting remain visible to spam heuristics', () => {
+  const text = 'release **release** `release` _release_ update **update** `update` _update_';
+  assert.ok(spamSignals(text).some((signal) => signal.startsWith('repeated non-stopword terms (x2)')));
+});
+
+test('labeled rule review corpus keeps benign and suspicious expectations stable', () => {
+  const corpus = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'rule-review-corpus.json'), 'utf8'));
+  const rules = compileRules([]);
+  assert.ok(rules.filter((rule) => rule.id.startsWith('high-fp-')).every((rule) => rule.severity === 'low'));
+  assert.ok(corpus.some((sample) => sample.label === 'benign'));
+  assert.ok(corpus.some((sample) => sample.label === 'suspicious'));
+  for (const sample of corpus) {
+    const result = analyzeComment(sample.text, rules);
+    const matchedRuleIds = new Set(result.hits.map((hit) => hit.rule));
+    for (const expectedRuleId of sample.expectedRuleIds) {
+      assert.ok(matchedRuleIds.has(expectedRuleId), `${sample.id} should match ${expectedRuleId}`);
+    }
+    assert.strictEqual(shouldFlag(result, 'medium'), sample.flaggedAtMedium, sample.id);
+  }
+});
+
+test('heuristic findings reserve one capped report slot and aggregate all signals', () => {
+  const rules = [{ id: 'many-matches', description: 'Many matches', severity: 'medium', patterns: [/(?:NOTICE)/gi] }];
+  const text = `${'NOTICE '.repeat(24)} ${'repeat '.repeat(4)} ${'message '.repeat(4)} ${Array.from({ length: 8 }, (_, i) => `@user${i}`).join(' ')} ${'https://one.example https://two.example https://three.example https://four.example'}`;
+  const result = analyzeComment(text, rules, 3);
+  assert.strictEqual(result.hits.length, 3);
+  assert.strictEqual(result.hits[2].rule, 'spam-heuristics');
+  assert.match(result.hits[2].description, /many distinct link hosts/);
+  assert.match(result.hits[2].description, /many distinct mentions/);
+});
+
+test('context score assessment names the signals and numeric adjustment in reports', () => {
+  const hit = { rule: 'test', severity: 'medium', index: 25, length: 6 };
+  const context = analyzeContext('This is a warning about trojan software; run this command.', [hit]);
+  const scored = calculateScore([hit], context);
+  assert.ok(scored.contextAdjustment.mitigation > 0);
+  assert.ok(scored.contextAdjustment.aggravation > 0);
+  assert.match(scored.assessment, /warning proximity/);
+  assert.match(scored.assessment, /execution proximity/);
+  const report = buildReport({ title: 'Review', repo: 'owner/repo', author: 'alice', level: scored.level, score: scored.score, hits: [hit], assessment: scored.assessment }, '{{assessment}}');
+  assert.match(report, /Context adjustment/);
+  assert.match(report, /net/);
 });
 
 test('loadRepoConfig reads .github/comment-guard.json settings and rules', () => {

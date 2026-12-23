@@ -166,7 +166,7 @@ This mode is useful for catching comments that existed before the workflow was a
 | `rules`                | empty                       | Optional JSON rules (array or `{ "rules": [...] }`). Added to bundled rules.                                                                                                         |
 | `rules-base64`         | empty                       | Optional base64-encoded JSON rules (same formats).                                                                                                                                   |
 | `local-rules-only`     | `false`                     | When `true`, use only rules in `.github/comment-guard.json`; ignore `rules`, `rules-base64`, and all bundled rules. If no valid local rules exist, scans are skipped with a message. |
-| `comment-template`     | empty                       | Custom markdown template for moderation comments. Supports `{{author}}`, `{{repo}}`, `{{commentUrl}}`, `{{level}}`, `{{score}}`, `{{hits}}`, `{{title}}`, `{{authorUrl}}`.           |
+| `comment-template`     | empty                       | Custom markdown template for moderation comments. Supports `{{author}}`, `{{repo}}`, `{{commentUrl}}`, `{{level}}`, `{{score}}`, `{{assessment}}`, `{{hits}}`, `{{title}}`, `{{authorUrl}}`. |
 | `owner`                | empty                       | Only run when repo owner matches this value.                                                                                                                                         |
 | `max-comments`         | `100`                       | Max recent comments to scan in sweep mode (1-1000).                                                                                                                                  |
 | `max-reported-hits`    | `20`                        | Max number of rule hits reported per comment (1-1000).                                                                                                                               |
@@ -213,7 +213,15 @@ Rules may also set an optional integer `scoreWeight` from 0 to 6. It overrides t
 
 Rules may opt into `ignoreNegatedMatches: true` for direct harmful-action language. A match immediately preceded by a clear prohibition is ignored for those rules. This is a narrow text check, so it does not understand complex quotations or indirect phrasing.
 
-Bundled rules whose IDs begin with `high-fp-` collect potentially high false-positive terms into separately configurable rules. They stay enabled by default. Review or disable them individually with the `disable-rules` input if their matching behavior does not fit your community.
+Bundled rules whose IDs begin with `high-fp-` collect potentially high false-positive terms into separately configurable rules. They stay enabled by default and contribute low score by default. Examples include security vocabulary such as `ransomware` in a prevention advisory, a `bit.ly` link to archived release notes, or news terms such as `cyanide` in a safety report. These can be legitimate, so inspect the reported hit and context before raising severity or enabling automatic deletion.
+
+For sensitive communities, start with `action: flag`, `severity: medium`, and `context-scoring: true`. Review a sample of flagged and unflagged comments before enabling `comment` or `delete`. If a specific vocabulary category is noisy, disable only its matching `high-fp-*` ID with `disable-rules`; keep higher-confidence action rules enabled. For communities that prefer a smaller default vocabulary set, start with `local-rules-only: true` and add reviewed rules in `.github/comment-guard.json`.
+
+### Reviewing detections and tuning rules
+
+Use a small labeled set of examples to make rule changes measurable. The checked-in [rule review corpus](./test/fixtures/rule-review-corpus.json) records benign and suspicious examples, expected rule IDs, and whether each should meet the medium threshold. Add a minimized, non-sensitive example whenever a report is confirmed as a false positive or a suspicious comment is missed. Do not commit private user content; paraphrase it while preserving the matching feature.
+
+When changing a rule, update the corpus expectation in the same change and explain the intended behavior in the pull request. Run `npm test`, then compare the corpus results and inspect any newly matching benign examples. Keep the rule ID stable when adjusting a rule; use a new ID when the detection purpose changes. This provides a repeatable review loop for both false positives and missed detections.
 
 ```json
 {
@@ -301,8 +309,8 @@ This repository's example workflow passes `action`/`severity` as empty strings f
 0. **Validate patterns**: User-supplied rule patterns are screened by a static ReDoS heuristic before compilation; catastrophic shapes are rejected (or skipped with a warning in lenient sources).
 1. **Scan**: Apply regex rules to the original comment.
 2. **Normalize & rescan**: Undo common PowerShell obfuscation tricks and rescan; newly revealed hits add an `evasion-detected` high-severity hit.
-3. **Heuristics**: Add low-severity spam signals for repeated terms, repeated identical links, many distinct link hosts, mass mentions, and mostly-uppercase text.
-4. **Context score**: When `context-scoring` is enabled, nearby warning or defensive/educational report language can lower the score modestly. Explicit instructions to run or enter commands can raise it; negated instructions such as prohibitions do not. A bare mention of a tool environment does not raise the score. Adjustments are bounded and counted per rule; these signals support review but do not establish intent by themselves. Rules can separately opt into ignoring matches directly preceded by a prohibition.
+3. **Heuristics**: Add one low-severity aggregated hit for spam signals such as repeated terms, repeated identical links, many distinct link hosts, mass mentions, and mostly-uppercase text. When `max-reported-hits` is above one, one report slot is reserved for this aggregate so rule matches cannot crowd it out. Its score contribution remains one low-weight hit, while the description lists each signal.
+4. **Context score**: When `context-scoring` is enabled, nearby warning and discussion cues reduce the score, while nearby execution instructions can raise it. Logs and moderation reports show the number of nearby hit groups, the point adjustment for each category, and the net adjustment from base to final score. The adjustment is bounded and counted per rule; these signals support review but do not establish intent by themselves. Negated instructions such as prohibitions do not raise the score, and a bare mention of a tool environment does not raise it. Rules can separately opt into ignoring matches directly preceded by a prohibition.
 5. **Score bands**: Scores below 1 are mundane; 1-2 are low; 3-5 are medium; 6 or more are high. At most two hits per rule contribute to the score. A mundane band is not flagged, even at the `low` threshold. With context scoring disabled, rule weights determine the band directly.
 6. **Decision**: Flag when the final severity band meets/exceeds the configured threshold.
 

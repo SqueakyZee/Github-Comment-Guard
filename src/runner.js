@@ -5,10 +5,10 @@ const fs = require('fs');
 const path = require('path');
 const { Worker } = require('worker_threads');
 const { ScanWorkerPool } = require('./scan-worker-pool');
-const { SEVERITY_ORDER, analyzeComment, extractSnippet, scanText } = require('./scanner');
+const { SEVERITY_ORDER, extractSnippet, scanText } = require('./scanner');
 const { analyzeContext } = require('./context');
 const { calculateScore } = require('./scoring');
-const { linkHosts, spamSignals } = require('./heuristics');
+const { linkHosts, analyzeWithHeuristics, spamSignals } = require('./heuristics');
 const { detectReDoSRisk, isReDoSRisky } = require('./regex-safety');
 
 const {
@@ -64,19 +64,7 @@ function isTrustedAuthor(comment, trusted) {
 
 function analyzeCommentFull(content, rules, maxReportedHits = 20, proximityWindow = 150, contextScoring = true) {
   const text = String(content || '');
-  const result = analyzeComment(text, rules, maxReportedHits);
-
-  for (const signal of spamSignals(text)) {
-    result.hits.push({
-      rule: 'spam-heuristics',
-      description: signal,
-      severity: 'low',
-      index: -1,
-      length: 0,
-      snippet: ''
-    });
-  }
-  if (result.hits.length > maxReportedHits) result.hits.splice(maxReportedHits);
+  const result = analyzeWithHeuristics(text, rules, maxReportedHits);
 
   const context = analyzeContext(text, result.hits, proximityWindow);
   const scored = calculateScore(result.hits, context, contextScoring);
@@ -88,7 +76,8 @@ function analyzeCommentFull(content, rules, maxReportedHits = 20, proximityWindo
     band: scored.band,
     contextScoring: scored.contextScoring,
     context,
-    assessment: scored.assessment
+    assessment: scored.assessment,
+    contextAdjustment: scored.contextAdjustment
   };
 }
 
@@ -455,6 +444,7 @@ async function main({
       level: result.level,
       score: result.score,
       hits: result.hits,
+      assessment: result.assessment,
       commentId: comment.id
     }, customTemplate);
 

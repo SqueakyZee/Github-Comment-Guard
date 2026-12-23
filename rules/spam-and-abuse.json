@@ -45,6 +45,7 @@
       "id": "high-fp-link-shorteners",
       "description": "Common link shorteners that can be used for either legitimate or suspicious links",
       "severity": "low",
+      "scoreWeight": 1,
       "patterns": [
         "https?://(bit\\.ly|tinyurl\\.com|t\\.co|is\\.gd|goo\\.gl|ow\\.ly|cutt\\.ly|rb\\.gy|shorturl\\.at|tiny\\.cc|rebrand\\.ly|shorte\\.st|adf\\.ly|bc\\.vc)/"
       ]

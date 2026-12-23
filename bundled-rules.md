@@ -48,13 +48,13 @@ Rules are loaded from `rules/*.json` files (sorted by filename) and kept as sepa
 
 ---
 
-### `rules/hate-speech.json` — 3 rules (severity: high/medium)
+### `rules/hate-speech.json` — 3 rules (severity: high/low)
 
 | ID | Severity | Description |
 |----|----------|-------------|
 | `hate-speech` | high | Hate speech and targeted violent hate content |
 | `extreme-hate-speech` | high | Unambiguous slurs and derogatory hate speech |
-| `high-fp-hate-terms` | medium | Potentially high false-positive isolated terms and ambiguous language |
+| `high-fp-hate-terms` | low | Potentially high false-positive isolated terms and ambiguous language |
 
 ---
 
@@ -76,22 +76,22 @@ Rules are loaded from `rules/*.json` files (sorted by filename) and kept as sepa
 
 ---
 
-### `rules/self-harm.json` — 3 rules (severity: high/medium)
+### `rules/self-harm.json` — 3 rules (severity: high/low)
 
 | ID | Severity | Description |
 |----|----------|-------------|
 | `self-harm-encouragement` | high | Encouragement of, or incitement to, suicide or self-harm |
 | `self-harm-explicit` | high | Explicit description of self-harm methods |
-| `high-fp-self-harm-terms` | medium | Potentially high false-positive terms common in support, recovery, and prevention discussions |
+| `high-fp-self-harm-terms` | low | Potentially high false-positive terms common in support, recovery, and prevention discussions |
 
 ---
 
-### `rules/violent-extremism.json` — 2 rules (severity: high/medium)
+### `rules/violent-extremism.json` — 2 rules (severity: high/low)
 
 | ID | Severity | Description |
 |----|----------|-------------|
-|`bomb-making` | high | Bomb-making instructions and explosive materials |
-| `high-fp-violent-extremism-terms` | medium | Potentially high false-positive terms common in news, safety, and educational discussion |
+| `bomb-making` | high | Bomb-making instructions and explosive materials |
+| `high-fp-violent-extremism-terms` | low | Terms that may appear in news, safety, and educational discussion |
 
 ---
 

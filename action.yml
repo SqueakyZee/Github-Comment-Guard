@@ -35,7 +35,7 @@ inputs:
     required: false
     default: "false"
   comment-template:
-    description: "Optional custom markdown template for posted moderation comments"
+    description: "Optional custom markdown template. Placeholders: {{author}}, {{repo}}, {{commentUrl}}, {{level}}, {{score}}, {{assessment}}, {{hits}}, {{title}}, {{authorUrl}}."
     required: false
     default: ""
   owner:

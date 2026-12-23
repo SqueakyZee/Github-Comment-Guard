@@ -3,10 +3,9 @@
 // Runs in a worker thread so the main thread can stop it if a regular expression
 // takes too long. Receives { text, rules, maxReportedHits, proximityWindow } where each pattern is { source, flags }.
 const { parentPort, workerData } = require('worker_threads');
-const { analyzeComment } = require('./scanner');
 const { analyzeContext } = require('./context');
 const { calculateScore } = require('./scoring');
-const { spamSignals } = require('./heuristics');
+const { analyzeWithHeuristics } = require('./heuristics');
 
 const rules = workerData.rules.map((rule) => ({
   ...rule,
@@ -14,11 +13,7 @@ const rules = workerData.rules.map((rule) => ({
 }));
 
 function performScan(text) {
-  const result = analyzeComment(text, rules, workerData.maxReportedHits);
-  for (const signal of spamSignals(text)) {
-    result.hits.push({ rule: 'spam-heuristics', description: signal, severity: 'low', index: -1, length: 0, snippet: '' });
-  }
-  if (result.hits.length > workerData.maxReportedHits) result.hits.splice(workerData.maxReportedHits);
+  const result = analyzeWithHeuristics(text, rules, workerData.maxReportedHits);
   const context = analyzeContext(String(text || ''), result.hits, workerData.proximityWindow);
   const scored = calculateScore(result.hits, context, workerData.contextScoring !== false);
   return {
@@ -28,7 +23,8 @@ function performScan(text) {
     baseScore: scored.baseScore,
     band: scored.band,
     context,
-    assessment: scored.assessment
+    assessment: scored.assessment,
+    contextAdjustment: scored.contextAdjustment
   };
 }
 
