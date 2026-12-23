@@ -88,3 +88,21 @@ test('ScanWorkerPool drain rejects active and queued scans instead of leaving th
   await queuedRejected;
   await assert.rejects(pool.scan('later', 1000), /Pool is closed/);
 });
+
+for (const [failureText, failureName] of [
+  ['__worker_error__', 'error'],
+  ['__worker_exit__', 'exit']
+]) {
+  test(`ScanWorkerPool rejects a scan after an unexpected worker ${failureName} and continues queued work`, async () => {
+    const workerScript = path.join(__dirname, '..', 'test-worker-fixtures', 'worker-failure.js');
+    const pool = new ScanWorkerPool(workerScript, { size: 1, rules: [] });
+    const failed = pool.scan(failureText, 2000);
+    const failedAssertion = assert.rejects(failed, failureName === 'error' ? /intentional worker error/ : /Worker exited unexpectedly \(code 17\)/);
+    const recovered = pool.scan('queued scan', 2000);
+
+    await failedAssertion;
+    assert.deepStrictEqual(await recovered, { text: 'queued scan', hits: [] });
+    assert.strictEqual(pool.workers.length, 1);
+    await pool.drain();
+  });
+}

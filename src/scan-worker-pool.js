@@ -41,19 +41,15 @@ class ScanWorkerPool {
     });
     worker.unref();
 
-    const entry = { worker, busy: false };
+    const entry = { worker, busy: false, timer: null, resolve: null, reject: null };
     this.workers.push(entry);
 
     worker.on('error', (error) => {
-      if (entry.reject) entry.reject(error);
-      this._removeWorker(entry);
+      this._handleWorkerFailure(entry, error);
     });
 
     worker.on('exit', (code) => {
-      if (entry.reject && !this.closed) {
-        entry.reject(new Error(`Worker exited unexpectedly (code ${code})`));
-      }
-      this._removeWorker(entry);
+      if (!this.closed) this._handleWorkerFailure(entry, new Error(`Worker exited unexpectedly (code ${code})`));
     });
 
     return entry;
@@ -61,10 +57,24 @@ class ScanWorkerPool {
 
   _removeWorker(entry) {
     const idx = this.workers.indexOf(entry);
-    if (idx !== -1) this.workers.splice(idx, 1);
+    if (idx === -1) return false;
+    this.workers.splice(idx, 1);
     if (!this.closed && this.workers.length < this.size) {
       this._spawn();
     }
+    return true;
+  }
+
+  _handleWorkerFailure(entry, error) {
+    if (!this._removeWorker(entry)) return;
+    if (entry.timer) clearTimeout(entry.timer);
+    const reject = entry.reject;
+    entry.busy = false;
+    entry.resolve = null;
+    entry.reject = null;
+    entry.timer = null;
+    if (reject) reject(error);
+    this._runNext();
   }
 
   _runNext() {
@@ -84,12 +94,13 @@ class ScanWorkerPool {
     available.reject = reject;
 
     let settled = false;
-    const timer = setTimeout(() => {
+    available.timer = setTimeout(() => {
       if (settled) return;
       settled = true;
       available.busy = false;
       available.resolve = null;
       available.reject = null;
+      available.timer = null;
       available.worker.removeAllListeners('message');
       
       // A timed-out worker might be stuck in a ReDoS loop.
@@ -119,7 +130,8 @@ class ScanWorkerPool {
     available.worker.once('message', (result) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearTimeout(available.timer);
+      available.timer = null;
       available.busy = false;
       available.resolve = null;
       available.reject = null;
@@ -127,7 +139,14 @@ class ScanWorkerPool {
       this._runNext();
     });
 
-    available.worker.postMessage({ text });
+    try {
+      available.worker.postMessage({ text });
+    } catch (error) {
+      if (!settled) {
+        settled = true;
+        this._handleWorkerFailure(available, error);
+      }
+    }
   }
 
   scan(text, timeoutMs) {
@@ -145,9 +164,11 @@ class ScanWorkerPool {
     for (const task of this.queue.splice(0)) task.reject(closedError);
     for (const entry of this.workers) {
       if (entry.reject) {
+        if (entry.timer) clearTimeout(entry.timer);
         entry.reject(closedError);
         entry.resolve = null;
         entry.reject = null;
+        entry.timer = null;
       }
     }
     const terminations = this.workers.map((w) => w.worker.terminate());
