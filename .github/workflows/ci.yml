@@ -24,6 +24,9 @@ jobs:
       - name: Run unit tests
         run: npm test
 
+      - name: Validate bundled rules and action inputs
+        run: node scripts/validate-metadata.js
+
   docker-build:
     runs-on: ubuntu-latest
     steps:

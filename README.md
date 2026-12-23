@@ -328,6 +328,8 @@ npm test
 
 This package script delegates to Node's built-in test runner. Running `node --test` directly is equivalent.
 
+CI also runs `node scripts/validate-metadata.js` to validate bundled rule JSON, reject duplicate rule IDs, and check that every declared action input is recognized by the runtime.
+
 ```bash
 node --test
 ```

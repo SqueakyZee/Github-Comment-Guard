@@ -472,12 +472,6 @@ test('spam-and-abuse rules detect obvious promotion', () => {
   assert.ok(result.hits.some((h) => h.rule === 'obvious-promotion-spam'));
 });
 
-test('spam-and-abuse rules detect obvious promotion', () => {
-  const rules = compileRules([]);
-  const result = analyzeComment('Buy followers today cheap', rules);
-  assert.ok(result.hits.some((h) => h.rule === 'obvious-promotion-spam'));
-});
-
 test('suspicious-link rule detects shortened links', () => {
   const rules = compileRules([]);
   const result = analyzeComment('Check out https://bit.ly/xyz and https://tinyurl.com/abc', rules);
