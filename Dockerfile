@@ -7,6 +7,6 @@ LABEL "maintainer"="SqueakyZee"
 WORKDIR /app
 
 COPY src ./src
-COPY rules ./default-rules
+COPY default-rules ./default-rules
 
 ENTRYPOINT ["node", "/app/src/index.js"]
