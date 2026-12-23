@@ -97,17 +97,17 @@ class ScanWorkerPool {
         timedOut: true,
         hits: [{
           rule: 'scan-timeout',
-          description: `Scanning exceeded ${timeoutMs} ms and was stopped; treated as hostile input`,
-          severity: 'high',
+          description: `Scanning exceeded ${timeoutMs} ms and could not be evaluated`,
+          severity: 'low',
           index: -1,
           length: 0,
           snippet: ''
         }],
-        level: 'high',
-        score: 999,
-        baseScore: 999,
+        level: 'low',
+        score: 0,
+        baseScore: 0,
         context: { signals: [], summary: { warnings: 0, instructions: 0, indicators: 0 } },
-        assessment: 'Scan timed out and was treated as hostile input.'
+        assessment: 'Scan timed out and could not be evaluated.'
       });
       this._runNext();
     }, timeoutMs);

@@ -28,6 +28,14 @@ on:
           - low
           - medium
           - high
+      scan-timeout-action:
+        description: "Handle scan timeouts by flagging for review or assuming hostile and deleting"
+        required: true
+        default: "review"
+        type: choice
+        options:
+          - review
+          - delete
       max-reported-hits:
         description: "Maximum number of rule hits reported per comment (1-1000)"
         required: false
@@ -71,6 +79,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }} # For most users, do not edit this or add any token. 
           action: ${{ inputs.action || 'comment' }}
           severity: ${{ inputs.severity || 'medium' }}
+          scan-timeout-action: ${{ inputs.scan-timeout-action || 'review' }}
           max-reported-hits: ${{ inputs.max-reported-hits || '20' }}
           proximity-window: ${{ inputs.proximity-window || '150' }}
           comment-age-hours: ${{ inputs.comment-age-hours || '720' }}

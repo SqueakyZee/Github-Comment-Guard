@@ -121,17 +121,17 @@ async function analyzeCommentWithTimeout(content, rules, timeoutMs = DEFAULT_SCA
         timedOut: true,
         hits: [{
           rule: 'scan-timeout',
-          description: `Scanning exceeded ${timeoutMs} ms and was stopped; treated as hostile input`,
-          severity: 'high',
+          description: `Scanning exceeded ${timeoutMs} ms and could not be evaluated`,
+          severity: 'low',
           index: -1,
           length: 0,
           snippet: ''
         }],
-        level: 'high',
-        score: 999,
-        baseScore: 999,
+        level: 'low',
+        score: 0,
+        baseScore: 0,
         context: { signals: [], summary: { warnings: 0, instructions: 0, indicators: 0 } },
-        assessment: 'Scan timed out and was treated as hostile input.'
+        assessment: 'Scan timed out and could not be evaluated.'
       });
     }, timeoutMs);
 
@@ -167,6 +167,7 @@ async function main({
   env = process.env,
   fetchImpl = globalThis.fetch,
   log = (line) => process.stdout.write(line),
+  scanCommentImpl = analyzeCommentWithTimeout,
   rulesDir
 } = {}) {
   const token = getInput('token', env) || trimStr(env.GITHUB_TOKEN);
@@ -199,6 +200,10 @@ async function main({
   const trusted = parseAssociations(getInput('trusted-associations', env) || repoConfig.settings['trusted-associations']);
   const disabledRules = (getInput('disable-rules', env) || repoConfig.settings['disable-rules'] || '').toLowerCase().split(',').map((s) => s.trim()).filter((s) => s.length > 0);
   const scanTimeoutMs = parseScanTimeout(getInput('scan-timeout-ms', env) || repoConfig.settings['scan-timeout-ms']);
+  const scanTimeoutAction = (getInput('scan-timeout-action', env) || trimStr(repoConfig.settings['scan-timeout-action']) || 'review').toLowerCase();
+  if (!['review', 'delete'].includes(scanTimeoutAction)) {
+    throw new Error(`Unknown scan-timeout-action "${scanTimeoutAction}". Choose "review" or "delete".`);
+  }
   const maxComments = parsePositiveInt(getInput('max-comments', env) || repoConfig.settings['max-comments'], MAX_COMMENTS_DEFAULT, 1, 1000);
   const maxReportedHits = parsePositiveInt(getInput('max-reported-hits', env) || repoConfig.settings['max-reported-hits'], MAX_REPORTED_HITS_DEFAULT, 1, 1000);
   const proximityWindow = parsePositiveInt(getInput('proximity-window', env) || repoConfig.settings['proximity-window'], PROXIMITY_WINDOW_DEFAULT, 1, 1000);
@@ -217,8 +222,8 @@ async function main({
     .filter((rule) => !disabledRules.includes(rule.id));
   const rules = [...customRules, ...bundledRules];
 
-  if (action !== 'flag' && !token) {
-    throw new Error(`Set the token input to a GitHub token when action is "${action}".`);
+  if ((action !== 'flag' || (scanTimeoutAction === 'delete' && !dryRun)) && !token) {
+    throw new Error(`Set the token input to a GitHub token for the configured moderation and scan-timeout actions.`);
   }
 
   const apiUrl = getInput('api-url', env) || trimStr(env.GITHUB_API_URL) || 'https://api.github.com';
@@ -304,7 +309,7 @@ async function main({
       }));
     } else if (scanCandidates.length === 1) {
       const comment = scanCandidates[0];
-      scanResults.set(comment, await analyzeCommentWithTimeout(comment.body, rules, scanTimeoutMs, maxReportedHits, proximityWindow));
+      scanResults.set(comment, await scanCommentImpl(comment.body, rules, scanTimeoutMs, maxReportedHits, proximityWindow));
     }
   } finally {
     if (pool) await pool.drain();
@@ -335,7 +340,27 @@ async function main({
     scanned += 1;
     const result = scanResults.get(comment);
     if (result.timedOut) {
-      log(`::warning title=Comment Guard::scan of comment ${comment.id || '?'} exceeded ${scanTimeoutMs} ms; treated as hostile\n`);
+      flagged += 1;
+      totalHits += result.hits.length;
+      log(`::warning title=Comment Guard::scan timed out::comment ${comment.id || '?'} could not be evaluated within ${scanTimeoutMs} ms\n`);
+      if (scanTimeoutAction === 'review') {
+        log(`[comment-guard] comment ${comment.id || '?'} flagged for manual review; timeout policy is review and no moderation action was taken\n`);
+        continue;
+      }
+      if (dryRun) {
+        if (SEVERITY_ORDER.high > topLevel) topLevel = SEVERITY_ORDER.high;
+        log(`[comment-guard] dry-run enabled: timeout policy would delete comment ${comment.id || '?'}\n`);
+        continue;
+      }
+      if (SEVERITY_ORDER.high > topLevel) topLevel = SEVERITY_ORDER.high;
+      const deleted = await deleteComment(fetchImpl, token, apiUrl, repo, comment, eventName);
+      if (deleted) {
+        moderated += 1;
+        log(`[comment-guard] deleted timed-out comment ${comment.id || '?'} under scan-timeout-action=delete\n`);
+      } else {
+        log(`[comment-guard] timed-out comment ${comment.id || '?'} was already gone\n`);
+      }
+      continue;
     }
     if (result.assessment) {
       log(`[comment-guard] comment ${comment.id || '?'}: ${result.assessment}\n`);

@@ -15,9 +15,9 @@ It combines deterministic rule matching with lightweight context scoring and deo
 - **Separated rule files**: Bundled rules live in individual JSON files under `rules/` so categories can be reviewed and maintained independently.
 - **Context-aware scoring**: Warning language near a hit can reduce score; execution instructions near a hit can increase score. Rule severity remains the primary action threshold.
 - **Evasion detection**: Comments are scanned as-is and again after normalizing common PowerShell string obfuscation tricks (backticks, split strings, format-operator literals). Newly revealed matches are escalated as `evasion-detected`.
-- **Timeout safety**: Each comment scan runs in a worker with a configurable timeout (`scan-timeout-ms`). A timed-out scan is treated as high-severity hostile input.
+- **Timeout safety**: Each comment scan runs in a worker with a configurable timeout (`scan-timeout-ms`). By default, a timeout is flagged for manual review and does not trigger comment or delete moderation. Set `scan-timeout-action: delete` to explicitly treat timed-out content as hostile and delete it. This option requires a token with comment-delete permission; `dry-run` still prevents deletion.
 - **Worker thread pool**: In sweep mode the action scans comments concurrently in a bounded worker pool while retaining a per-comment timeout. The concurrency is configurable with `pool-size` (1-10).
-- **ReDoS hardening**: User-supplied rule patterns (`rules` / `rules-base64`) are screened with a static heuristic that rejects catastrophic-backtracking shapes (nested quantifiers, ambiguous alternation under an unbounded quantifier) before they are compiled. Custom rules that fail the check fail the run so the misconfiguration is visible; bundled rules and repo-config rules that fail it are skipped with a warning. The worker timeout remains a backstop for patterns the heuristic does not flag.
+- **ReDoS hardening**: User-supplied rule patterns (`rules` / `rules-base64`) are screened with a static heuristic for known catastrophic-backtracking shapes before they are compiled. This heuristic is not a proof that every accepted pattern is safe. Worker isolation and per-comment timeouts limit the impact of patterns it misses; timeout behavior defaults to review and can be explicitly set to delete.
 - **API resilience**: Transient GitHub API failures — HTTP 429, 5xx responses, secondary rate limits (`403` with a `Retry-After` header), and network errors — are retried with exponential backoff and jitter, honoring `Retry-After` when present (up to 4 attempts per call, delays capped at 30s). This applies to comment reads, sweep reads, deletions, and moderation posts. Non-retriable errors (e.g. `403` without `Retry-After`, `404`) still surface immediately.
 - **Flexible actions**: `flag` (log only), `comment` (post a moderation comment), or `delete` (remove the comment; falls back to comment when deletion is not possible).
 - **Cleanup on deletion**: When a flagged comment is deleted, the matching bot-authored moderation report is deleted too (when the workflow has write permissions and a token).
@@ -112,6 +112,7 @@ jobs:
 Notes:
 
 - Deleting comments is permanent.
+- A scan timeout is indeterminate: by default it is flagged for manual review and no moderation is performed. Set `scan-timeout-action: delete` only if timed-out comments should be assumed hostile and removed. This setting requires the token to have permission to delete comments; `dry-run` overrides it and prevents deletion.
 - `delete` falls back to posting a moderation comment if deletion fails (for example, insufficient permission in some PR review contexts).
 - On fork pull requests, GitHub may provide a read-only token; `flag` still works, but `comment`/`delete` may be limited.
 - **Token permissions**: The action makes no write request before it has moderation work to perform. GitHub API errors from the actual write are surfaced directly. Keep the workflow `permissions:` block minimal: `contents: read` plus `issues: write` and `pull-requests: write` are all the action needs; do not grant repository-admin or broad-read tokens.
@@ -168,7 +169,8 @@ This mode is useful for catching comments that existed before the workflow was a
 | `trusted-associations` | `OWNER,MEMBER,COLLABORATOR` | Author associations to skip. Use `none` to scan everyone.                                                                                                                  |
 | `comment-age-hours`    | `720`                       | Max age of comments to scan in sweep mode (hours). Default 720 (30 days). Comments older than this are skipped.                                                             |
 | `disable-rules`        | empty                       | Comma-separated list of rule IDs to disable (e.g. "obvious-promotion-spam,link-spam"). Rules are still loaded but not evaluated.                                                       |
-| `scan-timeout-ms`      | `2000`                      | Per-comment scan timeout (100-30000 ms). Timed-out scans are treated as high severity.                                                                                     |
+| `scan-timeout-ms`      | `2000`                      | Per-comment scan timeout (100-30000 ms).                                                                                                                                    |
+| `scan-timeout-action`  | `review`                    | `review` flags a timed-out scan for manual review and skips moderation. `delete` assumes the comment is hostile and deletes it (requires a token with delete permission).     |
 | `pool-size`            | `2`                         | Maximum number of comments scanned concurrently in sweep mode (1-10).                                                                                                        |
 | `api-url`              | GitHub API URL              | HTTPS API base URL. Host must be `api.github.com` or match the trusted `GITHUB_SERVER_URL` host (for GitHub Enterprise Server).                                            |
 | `dry-run`              | `false`                     | Detect/report only; does not delete or post comments.                                                                                                                      |
@@ -178,7 +180,7 @@ This mode is useful for catching comments that existed before the workflow was a
 | Output      | Description                                        |
 | ----------- | -------------------------------------------------- |
 | `scanned`   | Number of comments scanned.                        |
-| `flagged`   | Comments flagged at/above the configured severity. |
+| `flagged`   | Comments flagged at/above the configured severity, plus timed-out scans queued for review. |
 | `moderated` | Comments deleted, replied to, or cleaned up.       |
 | `level`     | Highest flagged severity (`low` if none).          |
 | `hits`      | Total hits across flagged comments.                |
@@ -239,6 +241,7 @@ They work together:
     "action": "comment",
     "severity": "medium",
     "scan-timeout-ms": 2000,
+    "scan-timeout-action": "review",
     "max-comments": 100,
     "max-reported-hits": 20,
     "proximity-window": 150,

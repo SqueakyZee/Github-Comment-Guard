@@ -7,7 +7,7 @@ branding:
 
 inputs:
   token:
-    description: "GitHub token; required for delete/comment actions and for sweep mode. Use the workflow GITHUB_TOKEN with a least-privilege permissions block (contents: read, issues: write, pull-requests: write); do not use personal or over-permissioned tokens."
+    description: "GitHub token; required for delete/comment actions, scan-timeout-action=delete, and sweep mode. Use a least-privilege workflow GITHUB_TOKEN."
     required: false
     default: ${{ github.token }}
   action:
@@ -59,9 +59,13 @@ inputs:
     required: false
     default: ""
   scan-timeout-ms:
-    description: "Time limit for scanning one comment, in milliseconds (100 to 30000). A timed-out scan is treated as high severity."
+    description: "Time limit for scanning one comment, in milliseconds (100 to 30000)."
     required: false
     default: "2000"
+  scan-timeout-action:
+    description: "How to handle scan timeouts: review (flag for manual review without moderation) or delete (assume hostile and delete)."
+    required: false
+    default: "review"
   pool-size:
     description: "Maximum number of comments scanned concurrently in sweep mode (1-10). Default 2."
     required: false
@@ -79,7 +83,7 @@ outputs:
   scanned:
     description: "Number of comments scanned"
   flagged:
-    description: "Number of comments flagged at/above the configured threshold"
+    description: "Number of comments flagged at/above the configured threshold, including timed-out scans queued for review"
   moderated:
     description: "Number of comments moderated (deleted, replied to, or cleaned up after source comment deletion)"
   level:

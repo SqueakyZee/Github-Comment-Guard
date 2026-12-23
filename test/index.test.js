@@ -38,7 +38,7 @@ const {
 } = require('../src/index.js');
 const { normalizeText } = require('../src/normalize.js');
 
-async function runAction({ env = {}, event, response, fetchImpl } = {}) {
+async function runAction({ env = {}, event, response, fetchImpl, scanCommentImpl, log = () => {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'comment-guard-'));
   const eventPath = path.join(dir, 'event.json');
   const outputPath = path.join(dir, 'output.txt');
@@ -64,7 +64,8 @@ async function runAction({ env = {}, event, response, fetchImpl } = {}) {
       ...env
     },
     fetchImpl: finalFetch,
-    log: () => {}
+    scanCommentImpl,
+    log
   });
 
   const outputs = {};
@@ -517,6 +518,65 @@ test('actual delete permission failure is surfaced without an earlier write', as
   assert.strictEqual(calls.filter((call) => call.options.method === 'POST').length, 0);
 });
 
+test('scan timeouts default to review and skip all moderation actions', async () => {
+  const logs = [];
+  const { calls, outputs } = await runAction({
+    env: { INPUT_ACTION: 'delete', INPUT_TOKEN: 't' },
+    event: commentEvent('slow content'),
+    scanCommentImpl: async () => ({
+      timedOut: true,
+      hits: [{ rule: 'scan-timeout', severity: 'high' }],
+      level: 'low', score: 0,
+      assessment: 'Scan timed out and could not be evaluated.'
+    }),
+    log: (line) => logs.push(line)
+  });
+  assert.strictEqual(outputs.flagged, '1');
+  assert.strictEqual(outputs.moderated, '0');
+  assert.strictEqual(outputs.level, 'low');
+  assert.strictEqual(calls.filter((call) => ['POST', 'DELETE'].includes(call.options.method)).length, 0);
+  assert.ok(logs.some((line) => line.includes('flagged for manual review')));
+});
+
+test('scan-timeout-action=delete deletes timed-out comments even when the normal action is flag', async () => {
+  const { calls, outputs } = await runAction({
+    env: { INPUT_ACTION: 'flag', INPUT_TOKEN: 't', 'INPUT_SCAN-TIMEOUT-ACTION': 'delete' },
+    event: commentEvent('slow content'),
+    scanCommentImpl: async () => ({
+      timedOut: true,
+      hits: [{ rule: 'scan-timeout', severity: 'high' }],
+      level: 'high', score: 999,
+      assessment: 'Scan timed out and could not be evaluated.'
+    }),
+    fetchImpl: async (url, options) => options.method === 'DELETE'
+      ? { ok: true, status: 204, statusText: 'No Content', text: async () => '' }
+      : { ok: true, status: 200, statusText: 'OK', text: async () => '{"login":"bot"}' }
+  });
+  assert.strictEqual(outputs.flagged, '1');
+  assert.strictEqual(outputs.moderated, '1');
+  assert.ok(calls.some((call) => call.options.method === 'DELETE' && call.url.endsWith('/issues/comments/123')));
+});
+
+test('scan-timeout-action=delete respects dry-run and requires a token', async () => {
+  const timeoutScanner = async () => ({ timedOut: true, hits: [{ rule: 'scan-timeout', severity: 'high' }], level: 'high', score: 999 });
+  const dryRun = await runAction({
+    env: { INPUT_ACTION: 'flag', 'INPUT_SCAN-TIMEOUT-ACTION': 'delete', INPUT_DRY_RUN: 'true' },
+    event: commentEvent('slow content'),
+    scanCommentImpl: timeoutScanner
+  });
+  assert.strictEqual(dryRun.outputs.flagged, '1');
+  assert.strictEqual(dryRun.outputs.moderated, '0');
+  await assert.rejects(runAction({
+    env: { INPUT_ACTION: 'flag', 'INPUT_SCAN-TIMEOUT-ACTION': 'delete' },
+    event: commentEvent('slow content'),
+    scanCommentImpl: timeoutScanner
+  }), /Set the token input/);
+  await assert.rejects(runAction({
+    env: { 'INPUT_SCAN-TIMEOUT-ACTION': 'comment' },
+    event: commentEvent('x')
+  }), /Unknown scan-timeout-action/);
+});
+
 test('dry-run prevents mutating actions', async () => {
   const { calls, outputs } = await runAction({ env: { INPUT_ACTION: 'delete', INPUT_TOKEN: 't', INPUT_DRY_RUN: 'true' }, event: commentEvent('Buy followers today') });
   const mutating = calls.filter((c) => c.options.method === 'DELETE' || c.options.method === 'POST');
@@ -553,6 +613,7 @@ test('invalid action/severity/timeout are rejected', async () => {
   await assert.rejects(runAction({ env: { INPUT_ACTION: 'purge' }, event: commentEvent('x') }), /Unknown action/);
   await assert.rejects(runAction({ env: { INPUT_SEVERITY: 'urgent' }, event: commentEvent('x') }), /Unknown severity/);
   await assert.rejects(runAction({ env: { 'INPUT_SCAN-TIMEOUT-MS': 'soon' }, event: commentEvent('x') }), /scan-timeout-ms/);
+  await assert.rejects(runAction({ env: { 'INPUT_SCAN-TIMEOUT-ACTION': 'comment' }, event: commentEvent('x') }), /Unknown scan-timeout-action/);
 });
 
 // The catastrophic pattern is built directly (bypassing the compile-time ReDoS gate)
@@ -576,13 +637,15 @@ test('the threaded scan gives the same answer as the direct scan', async () => {
   }
 });
 
-test('a scan that runs too long is stopped and treated as high severity', async () => {
+test('a scan that runs too long is stopped and reported as indeterminate', async () => {
   const slowRule = { id: 'slow-rule', description: 'slow-rule', severity: 'low', patterns: [new RegExp('(a+)+$', 'gi')] };
   const start = Date.now();
   const result = await analyzeCommentWithTimeout(SLOW_COMMENT, [slowRule], 300);
   assert.strictEqual(result.timedOut, true);
-  assert.strictEqual(result.level, 'high');
+  assert.strictEqual(result.level, 'low');
   assert.strictEqual(result.hits[0].rule, 'scan-timeout');
+  assert.match(result.hits[0].description, /could not be evaluated/);
+  assert.doesNotMatch(result.hits[0].description, /hostile/);
   assert.ok(Date.now() - start < 3000);
 });
 
