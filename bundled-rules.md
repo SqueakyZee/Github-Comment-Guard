@@ -137,11 +137,11 @@ Set the action input `local-rules-only: true` to ignore bundled rules and the ac
 
 ## Rule Format
 
-```json
+```jsonc
 {
   "id": "rule-id",
   "description": "What this rule matches",
-  "severity": "medium",  // "low", "medium", or "high"
+  "severity": "medium",
   "scoreWeight": 1,
   "ignoreNegatedMatches": false,
   "patterns": ["regex-one", "regex-two"],

@@ -1,0 +1,39 @@
+# Copy this step's `with` values into a workflow that uses this action.
+# Empty values allow .github/comment-guard.json settings to take effect.
+name: Comment Guard (all inputs example)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scan and moderate comments
+        uses: SqueakyZee/Github-Comment-Guard@main
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          action: flag
+          severity: medium
+          context-scoring: true
+          rules: ''
+          rules-base64: ''
+          local-rules-only: false
+          comment-template: ''
+          owner: ''
+          max-comments: 100
+          max-reported-hits: 20
+          proximity-window: 150
+          trusted-associations: OWNER,MEMBER,COLLABORATOR
+          comment-age-hours: 720
+          disable-rules: ''
+          scan-timeout-ms: 2000
+          scan-timeout-action: review
+          pool-size: 2
+          api-url: ''
+          dry-run: false

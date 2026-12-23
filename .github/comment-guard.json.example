@@ -1,20 +1,32 @@
 {
   "settings": {
-    "action": "comment",
+    "action": "flag",
     "severity": "medium",
-    "scan-timeout-ms": 2000,
+    "context-scoring": true,
+    "local-rules-only": false,
+    "comment-template": "",
+    "owner": "",
     "max-comments": 100,
     "max-reported-hits": 20,
     "proximity-window": 150,
+    "trusted-associations": "OWNER,MEMBER,COLLABORATOR",
     "comment-age-hours": 720,
-    "disable-rules": ""
+    "disable-rules": "",
+    "scan-timeout-ms": 2000,
+    "scan-timeout-action": "review",
+    "pool-size": 2,
+    "api-url": "",
+    "dry-run": false
   },
   "rules": [
     {
-      "id": "block-telegram-invite",
-      "description": "Flag Telegram invite links posted in comments",
+      "id": "block-example-invite",
+      "description": "Flag example invite links posted in comments",
       "severity": "high",
-      "patterns": ["t\\.me/[A-Za-z0-9_]+", "telegram\\.me/[A-Za-z0-9_]+"]
+      "scoreWeight": 2,
+      "ignoreNegatedMatches": false,
+      "patterns": ["example\\.invalid/invite/[A-Za-z0-9_]+"],
+      "exclusions": ["allowed-word"]
     }
   ]
 }

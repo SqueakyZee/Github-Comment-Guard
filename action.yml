@@ -11,7 +11,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   action:
-    description: "Action for flagged comments: flag, comment, or delete"
+    description: "What to do with flagged comments: flag (log only), comment (post a report), or delete (remove the comment, falling back to comment if deletion fails)."
     required: false
     default: "flag"
   severity:
@@ -19,9 +19,9 @@ inputs:
     required: false
     default: "medium"
   context-scoring:
-    description: "Apply nearby warning/discussion and execution context to the final numeric score and severity band (default true). Set false to use rule weights alone."
+    description: "Apply nearby warning/discussion and execution context to scores. Set false to use rule weights alone."
     required: false
-    default: ""
+    default: "true"
   rules:
     description: "Optional JSON array (or object with rules array) of custom rules. Limited to 100 rules, 20 patterns per rule, 1024 characters per pattern, 100 exclusions per rule, 128 characters per exclusion, and 256 KiB total JSON. Patterns that look like catastrophic-backtracking (ReDoS) vectors are rejected; worker timeouts remain a backstop."
     required: false
@@ -35,7 +35,7 @@ inputs:
     required: false
     default: "false"
   comment-template:
-    description: "Optional custom markdown template. Placeholders: {{author}}, {{repo}}, {{commentUrl}}, {{level}}, {{score}}, {{assessment}}, {{hits}}, {{title}}, {{authorUrl}}."
+    description: "Optional markdown template for moderation reports. Empty uses the built-in template. Placeholders: {{author}}, {{repo}}, {{commentUrl}}, {{level}}, {{score}}, {{assessment}}, {{hits}}, {{title}}, {{authorUrl}}."
     required: false
     default: ""
   owner:
@@ -43,7 +43,7 @@ inputs:
     required: false
     default: ""
   max-comments:
-    description: "Max recent comments to scan when not running on a direct comment event (default 100)"
+    description: "Maximum recent comments to scan in sweep mode (1-1000)."
     required: false
     default: "100"
   max-reported-hits:
@@ -75,7 +75,7 @@ inputs:
     required: false
     default: "review"
   pool-size:
-    description: "Maximum number of comments scanned concurrently in sweep mode (1-10). Default 2."
+    description: "Maximum number of comments scanned concurrently in sweep mode (1-10)."
     required: false
     default: "2"
   api-url:
@@ -83,7 +83,7 @@ inputs:
     required: false
     default: ""
   dry-run:
-    description: "Log and flag suspicious comments without deleting or posting comments"
+    description: "Report detections but do not post or delete comments."
     required: false
     default: "false"
 
