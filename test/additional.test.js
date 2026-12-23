@@ -148,10 +148,10 @@ test('context score assessment names the signals and numeric adjustment in repor
   assert.match(report, /net/);
 });
 
-test('loadRepoConfig reads .github/comment-guard.json settings and rules', () => {
+test('loadRepoConfig reads .github/comment-guard.config.json settings and rules', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-config-'));
   fs.mkdirSync(path.join(dir, '.github'), { recursive: true });
-  fs.writeFileSync(path.join(dir, '.github', 'comment-guard.json'), JSON.stringify({
+  fs.writeFileSync(path.join(dir, '.github', 'comment-guard.config.json'), JSON.stringify({
     settings: { action: 'comment', severity: 'high', 'trusted-associations': 'none' },
     rules: [{ id: 'repo-rule', severity: 'high', patterns: ['customrepo'] }]
   }));

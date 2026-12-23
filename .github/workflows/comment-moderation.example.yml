@@ -20,7 +20,7 @@ on:
           - delete
           - flag
       severity:
-        description: "Minimum severity level to flag (low, medium, or high)"
+        description: "minimum severity level to moderate (low, medium, or high)"
         required: true
         default: "medium"
         type: choice
@@ -42,7 +42,7 @@ on:
           - review
           - delete
       local-rules-only:
-        description: "Use only rules from .github/comment-guard.json"
+        description: "Use only rules from .github/comment-guard.config.json"
         required: true
         default: false
         type: boolean
@@ -86,7 +86,7 @@ jobs:
           # GITHUB_TOKEN is sufficient. The workflow's "permissions:" block above is already
           # least-privilege for this action (contents read, issues/pull-requests write).
           # Do not use a personal access token or grant broader scopes.
-          token: ${{ secrets.GITHUB_TOKEN }} # For most users, do not edit this or add any token. 
+          token: ${{ secrets.GITHUB_TOKEN }} # For most users, do not edit this or add any token.
           action: ${{ inputs.action || 'comment' }}
           severity: ${{ inputs.severity || 'medium' }}
           context-scoring: ${{ inputs.context-scoring }}

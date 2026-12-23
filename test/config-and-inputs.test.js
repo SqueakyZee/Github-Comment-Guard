@@ -45,15 +45,15 @@ async function runAction({ env = {}, event, fetchImpl } = {}) {
   return { calls, outputs, dir };
 }
 
-test('disable-rules disables bundled rules but does not disable custom rules', async () => {
+test('disable-rules disables default rules but does not disable custom rules', async () => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-disable-'));
   fs.mkdirSync(path.join(workspace, '.github'), { recursive: true });
-  fs.writeFileSync(path.join(workspace, '.github', 'comment-guard.json'), JSON.stringify({
+  fs.writeFileSync(path.join(workspace, '.github', 'comment-guard.config.json'), JSON.stringify({
     settings: { action: 'flag', severity: 'medium' },
     rules: [{ id: 'obvious-promotion-spam', severity: 'medium', patterns: ['custompromo'] }]
   }));
 
-  // Disable the bundled rule id; custom rule with same id should still run.
+  // Disable the default rule id; custom rule with same id should still run.
   const { outputs } = await runAction({
     env: {
       GITHUB_WORKSPACE: workspace,
@@ -63,7 +63,7 @@ test('disable-rules disables bundled rules but does not disable custom rules', a
   });
   assert.strictEqual(outputs.flagged, '1');
 
-  // Built-in pattern should be disabled when only bundled rule is used.
+  // Built-in pattern should be disabled when only default rule is used.
   const { outputs: outputs2 } = await runAction({
     env: {
       INPUT_DISABLE_RULES: 'obvious-promotion-spam'

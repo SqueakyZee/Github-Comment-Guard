@@ -22,7 +22,7 @@ const {
   isTrustedAuthor,
   issueNumberFromComment,
   linkHosts,
-  loadBundledRules,
+  loadDefaultRules,
   loadRepoConfig,
   main,
   mergeRules,
@@ -131,29 +131,29 @@ test('base64 rules are decoded and validated', () => {
   assert.deepStrictEqual(decodeBase64Rules(''), []);
 });
 
-test('compiled rules combine custom rules with bundled defaults and keep separate rule files', () => {
+test('compiled rules combine custom rules with default rules and keep separate rule files', () => {
   const compiled = compileRules(parseCustomRules(JSON.stringify([{ id: 'custom-rule', patterns: ['custom\\s+spam'] }])));
   for (const id of ['custom-rule','obvious-promotion-spam','malicious-command','remote-access-trojan','credential-harvesting','crypto-scam','severe-harassment','hate-speech','prompt-injection','suspicious-windows-commands','obfuscated-execution','download-and-execute']) {
     assert.ok(compiled.some((rule) => rule.id === id), `missing rule ${id}`);
   }
-  const bundled = loadBundledRules();
-  assert.ok(bundled.some((r) => r.id === 'hate-speech'));
-  assert.ok(bundled.some((r) => r.id === 'crypto-scam'));
+  const defaultRules = loadDefaultRules();
+  assert.ok(defaultRules.some((r) => r.id === 'hate-speech'));
+  assert.ok(defaultRules.some((r) => r.id === 'crypto-scam'));
 });
 
-test('custom rule IDs replace bundled rules and later custom definitions win', () => {
-  const bundled = [{ id: 'shared', severity: 'high', patterns: [] }, { id: 'bundled-only', severity: 'low', patterns: [] }];
+test('custom rule IDs replace default rules and later custom definitions win', () => {
+  const defaultRules = [{ id: 'shared', severity: 'high', patterns: [] }, { id: 'default-only', severity: 'low', patterns: [] }];
   const custom = [
     { id: 'shared', severity: 'medium', patterns: [] },
     { id: 'shared', severity: 'low', patterns: [] }
   ];
-  const merged = mergeRules(custom, bundled);
-  assert.deepStrictEqual(merged.map((rule) => [rule.id, rule.severity]), [['shared', 'low'], ['bundled-only', 'low']]);
+  const merged = mergeRules(custom, defaultRules);
+  assert.deepStrictEqual(merged.map((rule) => [rule.id, rule.severity]), [['shared', 'low'], ['default-only', 'low']]);
 });
 
-test('same-ID custom rules fully replace bundled rule patterns and severity', async () => {
-  const bundleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-bundle-'));
-  fs.writeFileSync(path.join(bundleDir, 'rules.json'), JSON.stringify([
+test('same-ID custom rules fully replace default rule patterns and severity', async () => {
+  const defaultRulesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-default-rules-'));
+  fs.writeFileSync(path.join(defaultRulesDir, 'rules.json'), JSON.stringify([
     { id: 'shared-rule', severity: 'high', patterns: ['override-target'] }
   ]));
   const { outputs } = await runAction({
@@ -163,16 +163,16 @@ test('same-ID custom rules fully replace bundled rule patterns and severity', as
       INPUT_RULES: JSON.stringify([{ id: 'shared-rule', severity: 'low', patterns: ['override-target'] }])
     },
     event: commentEvent('override-target'),
-    rulesDir: bundleDir
+    rulesDir: defaultRulesDir
   });
   assert.strictEqual(outputs.flagged, '0');
   assert.strictEqual(outputs.hits, '0');
 });
 
-test('local-rules-only ignores bundled and action rules but uses repository-local rules', async () => {
+test('local-rules-only ignores default and action rules but uses repository-local rules', async () => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-local-rules-'));
   fs.mkdirSync(path.join(workspace, '.github'), { recursive: true });
-  fs.writeFileSync(path.join(workspace, '.github', 'comment-guard.json'), JSON.stringify({
+  fs.writeFileSync(path.join(workspace, '.github', 'comment-guard.config.json'), JSON.stringify({
     rules: [{ id: 'repo-local', severity: 'high', patterns: ['local-trigger'] }]
   }));
   const commonEnv = {
@@ -225,7 +225,7 @@ test('custom rules reject catastrophic (ReDoS) patterns before compilation', () 
   );
 });
 
-test('isReDoSRisk flags the classic catastrophic shapes but accepts the bundled-safe ones', () => {
+test('isReDoSRisk flags catastrophic shapes and accepts safe patterns', () => {
   for (const risky of ['(a+)+', '(a+)+$', '(\\d+)+', '(\\w+)+', '(.*)*', '(x|xx)+', '(a|a)+', '([a-z]+)*', '(\\s*)*', '(a+){2,}', '(a*)*']) {
     assert.strictEqual(isReDoSRisky(risky), true, `expected risky: ${risky}`);
     assert.ok(detectReDoSRisk(risky), `expected a reason: ${risky}`);
@@ -240,7 +240,7 @@ test('lenient rule sources skip ReDoS-risky patterns with a warning instead of t
   const log = (line) => warnings.push(line);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-redos-'));
   fs.mkdirSync(path.join(dir, '.github'), { recursive: true });
-  fs.writeFileSync(path.join(dir, '.github', 'comment-guard.json'), JSON.stringify({
+  fs.writeFileSync(path.join(dir, '.github', 'comment-guard.config.json'), JSON.stringify({
     rules: [
       { id: 'safe-rule', severity: 'medium', patterns: ['legitword'] },
       { id: 'risky-rule', severity: 'medium', patterns: ['(a+)+'] }
@@ -252,7 +252,7 @@ test('lenient rule sources skip ReDoS-risky patterns with a warning instead of t
   assert.ok(warnings.some((w) => w.includes('repo-config') && w.includes('ReDoS risk')));
 });
 
-test('all bundled rule IDs are loaded correctly', () => {
+test('all default rule IDs are loaded correctly', () => {
   const rules = compileRules([]);
   const ruleIds = rules.map((r) => r.id);
   const expectedIds = [
@@ -265,14 +265,14 @@ test('all bundled rule IDs are loaded correctly', () => {
     'high-fp-hate-terms','high-fp-self-harm-terms','high-fp-violent-extremism-terms'
   ];
   for (const id of expectedIds) {
-    assert.ok(ruleIds.includes(id), `missing bundled rule ${id}`);
+    assert.ok(ruleIds.includes(id), `missing default rule ${id}`);
   }
 });
 
 test('repository settings warn and omit invalid and unknown keys', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-settings-'));
   fs.mkdirSync(path.join(dir, '.github'));
-  fs.writeFileSync(path.join(dir, '.github', 'comment-guard.json'), JSON.stringify({ settings: {
+  fs.writeFileSync(path.join(dir, '.github', 'comment-guard.config.json'), JSON.stringify({ settings: {
     action: 'delete', severity: 'high', 'pool-size': 4, 'local-rules-only': true,
     'scan-timeout-ms': 50, 'made-up-setting': 'x'
   } }));

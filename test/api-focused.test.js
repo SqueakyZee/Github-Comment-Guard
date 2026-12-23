@@ -22,7 +22,7 @@ const {
   isTrustedAuthor,
   issueNumberFromComment,
   linkHosts,
-  loadBundledRules,
+  loadDefaultRules,
   loadRepoConfig,
   main,
   mergeRules,

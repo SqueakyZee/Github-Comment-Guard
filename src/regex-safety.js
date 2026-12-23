@@ -4,7 +4,7 @@
 //
 // The goal is to reject, before compilation, the shapes of regular expression
 // that are well known to trigger catastrophic backtracking, while staying
-// conservative enough to accept the bundled detection rules. The worker timeout
+// conservative enough to accept the default detection rules. The worker timeout
 // (analyzeCommentWithTimeout) remains a second line of defense for patterns
 // this heuristic does not flag.
 

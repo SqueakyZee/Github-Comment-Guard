@@ -22,7 +22,7 @@ const {
   isTrustedAuthor,
   issueNumberFromComment,
   linkHosts,
-  loadBundledRules,
+  loadDefaultRules,
   loadRepoConfig,
   main,
   mergeRules,
@@ -287,7 +287,7 @@ test('nearby defensive report context mitigates a vocabulary hit', () => {
   assert.strictEqual(result.level, 'medium');
 });
 
-test('bundled security vocabulary has a low contribution by itself', () => {
+test('default security vocabulary has a low contribution by itself', () => {
   const rules = compileRules([]);
   const vocabularyRule = rules.find((rule) => rule.id === 'high-fp-security-terms');
   assert.ok(vocabularyRule);

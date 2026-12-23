@@ -1,5 +1,5 @@
 name: "GitHub Comment Guard"
-description: "Detect, score, and moderate suspicious GitHub comments using bundled and custom regex rules."
+description: "Detect, score, and moderate suspicious GitHub comments using default and custom regex rules."
 author: "SqueakyZee"
 branding:
   icon: "shield"
@@ -31,7 +31,7 @@ inputs:
     required: false
     default: ""
   local-rules-only:
-    description: "Use only rules from .github/comment-guard.json, ignoring action-provided and bundled rules."
+    description: "Use only rules from .github/comment-guard.config.json, ignoring action-provided and default rules."
     required: false
     default: "false"
   comment-template:
@@ -63,7 +63,7 @@ inputs:
     required: false
     default: "720"
   disable-rules:
-    description: "Comma-separated bundled rule IDs to disable (custom rules are never disabled)"
+    description: "Comma-separated default rule IDs to disable (custom rules are never disabled)"
     required: false
     default: ""
   scan-timeout-ms:

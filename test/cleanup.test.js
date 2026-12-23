@@ -123,7 +123,7 @@ test('flag mode and dry-run do not delete moderation reports on deleted events',
 });
 
 test('workflows listen for deleted comment events', () => {
-  for (const file of ['.github/workflows/comment-guard.yml', '.github/workflows/comment-guard.yml.example']) {
+  for (const file of ['.github/workflows/comment-moderation.yml', '.github/workflows/comment-moderation.example.yml']) {
     const text = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
     assert.ok(text.includes('issue_comment:'), file);
     assert.ok(text.includes('pull_request_review_comment:'), file);

@@ -22,7 +22,7 @@ const {
   isTrustedAuthor,
   issueNumberFromComment,
   linkHosts,
-  loadBundledRules,
+  loadDefaultRules,
   loadRepoConfig,
   main,
   mergeRules,
@@ -104,7 +104,7 @@ test('flag mode reports a match without deleting', async () => {
 test('repository config supplies action and severity when inputs are empty', async () => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-config-'));
   fs.mkdirSync(path.join(workspace, '.github'), { recursive: true });
-  fs.writeFileSync(path.join(workspace, '.github', 'comment-guard.json'), JSON.stringify({
+  fs.writeFileSync(path.join(workspace, '.github', 'comment-guard.config.json'), JSON.stringify({
     settings: { action: 'delete', severity: 'low' },
     rules: [{ id: 'medium-rule', severity: 'medium', patterns: ['mediumtrigger'] }]
   }));

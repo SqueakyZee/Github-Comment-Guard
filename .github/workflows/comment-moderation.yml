@@ -20,7 +20,7 @@ on:
           - delete
           - flag
       severity:
-        description: "Minimum severity level to flag (low, medium, or high)"
+        description: "minimum severity level to moderate (low, medium, or high)"
         required: true
         default: "medium"
         type: choice
@@ -42,7 +42,7 @@ on:
           - review
           - delete
       local-rules-only:
-        description: "Use only rules from .github/comment-guard.json"
+        description: "Use only rules from .github/comment-guard.config.json"
         required: true
         default: false
         type: boolean
@@ -92,7 +92,7 @@ jobs:
           # least-privilege for this action (contents read, issues/pull-requests write).
           # Do not use a personal access token or grant broader scopes.
           token: ${{ secrets.GITHUB_TOKEN }}
-          # Leave action/severity empty on scheduled/comment runs so .github/comment-guard.json settings apply.
+          # Leave action/severity empty on scheduled/comment runs so .github/comment-guard.config.json settings apply.
           # Manual workflow_dispatch inputs (when provided) take precedence.
           action: ${{ inputs.action || '' }}
           severity: ${{ inputs.severity || '' }}

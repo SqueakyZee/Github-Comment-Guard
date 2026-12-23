@@ -24,12 +24,12 @@ for (const name of declaredInputs) {
 }
 
 const ids = new Set();
-for (const filename of fs.readdirSync(path.join(root, 'rules')).filter((name) => name.endsWith('.json'))) {
-  const parsed = JSON.parse(fs.readFileSync(path.join(root, 'rules', filename), 'utf8'));
+for (const filename of fs.readdirSync(path.join(root, 'default-rules')).filter((name) => name.endsWith('.json'))) {
+  const parsed = JSON.parse(fs.readFileSync(path.join(root, 'default-rules', filename), 'utf8'));
   if (!parsed || !Array.isArray(parsed.rules)) throw new Error(`${filename} must contain a rules array.`);
   for (const rule of parsed.rules) {
     if (!rule || typeof rule.id !== 'string' || !rule.id.trim()) throw new Error(`${filename} contains a rule without an ID.`);
-    if (ids.has(rule.id)) throw new Error(`Duplicate bundled rule ID: ${rule.id}`);
+    if (ids.has(rule.id)) throw new Error(`Duplicate default rule ID: ${rule.id}`);
     ids.add(rule.id);
     if (!Array.isArray(rule.patterns) || !rule.patterns.length || rule.patterns.some((pattern) => typeof pattern !== 'string')) {
       throw new Error(`${filename} rule ${rule.id} must have a non-empty patterns array of strings.`);

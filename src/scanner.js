@@ -6,9 +6,7 @@ const SEVERITY_ORDER = { low: 0, medium: 1, high: 2 };
 const SNIPPET_CONTEXT = 50;
 const SNIPPET_MAX = 100;
 
-// ROB-02: snippet boundaries must not fall between the two halves of a UTF-16
-// surrogate pair (astral characters like emoji), or the snippet would contain
-// a lone surrogate. These helpers nudge slice boundaries off such splits.
+// Keep snippet boundaries outside UTF-16 surrogate pairs so emoji are not split.
 function isHighSurrogate(code) {
   return code >= 0xd800 && code <= 0xdbff;
 }

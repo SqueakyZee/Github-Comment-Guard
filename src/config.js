@@ -207,7 +207,7 @@ function loadRuleFile(filePath, source, options) {
   return readRules(raw, source, options);
 }
 
-function loadBundledRules(rulesDir = path.join(__dirname, '..', 'rules')) {
+function loadDefaultRules(rulesDir = path.join(__dirname, '..', 'default-rules')) {
   if (!fs.existsSync(rulesDir)) return [];
   const entries = fs.readdirSync(rulesDir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
@@ -215,28 +215,28 @@ function loadBundledRules(rulesDir = path.join(__dirname, '..', 'rules')) {
     .sort();
   const rules = [];
   for (const file of entries) {
-    rules.push(...loadRuleFile(path.join(rulesDir, file), `bundled:${file}`, { strict: true }));
+    rules.push(...loadRuleFile(path.join(rulesDir, file), `default:${file}`, { strict: true }));
   }
   return rules;
 }
 
 function loadRepoConfig(repoPath = process.cwd(), log = () => {}) {
-  const configFile = path.join(repoPath, '.github', 'comment-guard.json');
+  const configFile = path.join(repoPath, '.github', 'comment-guard.config.json');
   if (!fs.existsSync(configFile)) return { rules: [], settings: {} };
   let parsed;
   try {
     if (fs.statSync(configFile).size > MAX_RULES_JSON_BYTES) {
-      log(`[comment-guard] warning: .github/comment-guard.json exceeds the ${MAX_RULES_JSON_BYTES}-byte limit; ignoring it.\n`);
+      log(`[comment-guard] warning: .github/comment-guard.config.json exceeds the ${MAX_RULES_JSON_BYTES}-byte limit; ignoring it.\n`);
       return { rules: [], settings: {} };
     }
     const raw = fs.readFileSync(configFile, 'utf8');
     if (Buffer.byteLength(raw, 'utf8') > MAX_RULES_JSON_BYTES) {
-      log(`[comment-guard] warning: .github/comment-guard.json exceeds the ${MAX_RULES_JSON_BYTES}-byte limit; ignoring it.\n`);
+      log(`[comment-guard] warning: .github/comment-guard.config.json exceeds the ${MAX_RULES_JSON_BYTES}-byte limit; ignoring it.\n`);
       return { rules: [], settings: {} };
     }
     parsed = JSON.parse(raw);
   } catch (error) {
-    log(`[comment-guard] warning: failed to parse .github/comment-guard.json: ${error.message}\n`);
+    log(`[comment-guard] warning: failed to parse .github/comment-guard.config.json: ${error.message}\n`);
     return { rules: [], settings: {} };
   }
   const items = Array.isArray(parsed)
@@ -298,15 +298,15 @@ function validateRepoSettings(input, log = () => {}) {
 }
 
 function compileRules(customRules = [], rulesDir) {
-  return mergeRules(customRules, loadBundledRules(rulesDir));
+  return mergeRules(customRules, loadDefaultRules(rulesDir));
 }
 
-function mergeRules(customRules = [], bundledRules = []) {
+function mergeRules(customRules = [], defaultRules = []) {
   const customById = new Map();
   for (const rule of customRules) customById.set(rule.id, rule);
   const rules = [...customById.values()];
   const seenIds = new Set(customById.keys());
-  for (const rule of bundledRules) {
+  for (const rule of defaultRules) {
     if (seenIds.has(rule.id)) continue;
     seenIds.add(rule.id);
     rules.push(rule);
@@ -367,7 +367,7 @@ module.exports = {
   compileRuleItem,
   parseCustomRules,
   decodeBase64Rules,
-  loadBundledRules,
+  loadDefaultRules,
   loadRepoConfig,
   validateRepoSettings,
   compileRules,

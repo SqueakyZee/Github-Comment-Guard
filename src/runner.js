@@ -25,7 +25,7 @@ const {
   normalizeAction,
   parseCustomRules,
   decodeBase64Rules,
-  loadBundledRules,
+  loadDefaultRules,
   loadRepoConfig,
   compileRules,
   mergeRules,
@@ -227,15 +227,15 @@ async function main({
     ...decodeBase64Rules(getInput('rules-base64', env))
   ];
   const customRules = [...actionRules, ...repoConfig.rules];
-  const bundledRules = localRulesOnly ? [] : loadBundledRules(rulesDir)
+  const defaultRules = localRulesOnly ? [] : loadDefaultRules(rulesDir)
     .filter((rule) => !disabledRules.includes(rule.id));
-  const rules = localRulesOnly ? repoConfig.rules : mergeRules(customRules, bundledRules);
+  const rules = localRulesOnly ? repoConfig.rules : mergeRules(customRules, defaultRules);
   const skipped = { scanned: 0, flagged: 0, moderated: 0, action, severity, level: 'low', hits: 0 };
 
   if (rules.length === 0) {
     const guidance = localRulesOnly
-      ? 'Add local rules in .github/comment-guard.json or set local-rules-only to false to re-enable bundled rules.'
-      : 'Add rules to .github/comment-guard.json or restore the bundled rules directory.';
+      ? 'Add local rules in .github/comment-guard.config.json or set local-rules-only to false to re-enable default rules.'
+      : 'Add rules to .github/comment-guard.config.json or restore the default rules directory.';
     log(`[comment-guard] no rules are currently enabled; skipping comment scans. ${guidance}\n`);
     writeOutputs(skipped, env);
     return;
@@ -482,7 +482,7 @@ module.exports = {
   isTrustedAuthor,
   issueNumberFromComment,
   linkHosts,
-  loadBundledRules,
+  loadDefaultRules,
   loadRepoConfig,
   main,
   normalizeAction,

@@ -1,8 +1,7 @@
 'use strict';
 
 // A lightweight worker pool to reuse workers for comment scanning.
-// PERF-01: Reuses Node.js Worker threads to avoid process initialization overhead
-// during large sweeps. Worker threads are kept alive and sent tasks via IPC.
+// Workers are reused during large sweeps and receive tasks through messages.
 
 const { createScanWorker, runWorkerScan } = require('./worker-utils');
 
